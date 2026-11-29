@@ -16,7 +16,7 @@ internal enum class LinkError {
 internal class LinkState(
     val input: String = "",
     val analyzing: Boolean = false,
-    val video: MediaResolution.Mp4? = null,
+    val video: MediaResolution.Video? = null,
     val error: LinkError? = null,
     val candidates: List<HttpUrl> = emptyList(),
 )
@@ -71,14 +71,14 @@ internal class LinkViewModel(
 
     fun cancel() = edit(mutableState.value.input)
 
-    fun playbackFailed(video: MediaResolution.Mp4) {
+    fun playbackFailed(video: MediaResolution.Video) {
         mutableState.update { state ->
             if (state.video === video) LinkState(state.input, error = LinkError.Playback) else state
         }
     }
 
     private fun MediaResolution.toState(input: String): LinkState = when (this) {
-        is MediaResolution.Mp4 -> LinkState(input, video = this)
+        is MediaResolution.Video -> LinkState(input, video = this)
         is MediaResolution.Candidates -> LinkState(input, candidates = urls)
         MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
         MediaResolution.Unsupported -> LinkState(input, error = LinkError.Unsupported)

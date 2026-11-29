@@ -36,11 +36,21 @@ class PlaybackTest {
         assertVideoPlays()
     }
 
-    private fun assertVideoPlays() {
+    @Test fun playsAnAuthorizedHlsVod() {
+        enterLink("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8")
+        assertVideoPlays(minimumPositionMs = 2_000)
+    }
+
+    @Test fun playsAnAuthorizedDashVod() {
+        enterLink("https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd")
+        assertVideoPlays(minimumPositionMs = 2_000)
+    }
+
+    private fun assertVideoPlays(minimumPositionMs: Long = 500) {
         compose.waitUntil(timeoutMillis = 60_000) {
             compose.runOnUiThread {
                 val player = findPlayer(compose.activity.window.decorView)?.player
-                player != null && player.videoSize.width > 0 && player.currentPosition > 500
+                player != null && player.videoSize.width > 0 && player.currentPosition >= minimumPositionMs
             }
         }
     }

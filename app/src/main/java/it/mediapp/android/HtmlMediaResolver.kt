@@ -75,9 +75,13 @@ internal class HtmlMediaResolver(client: OkHttpClient, private val direct: Media
 
 private const val MAX_HTML_BYTES = 512L * 1024
 private const val MAX_CANDIDATES = 10
-private val MP4_COMPATIBLE_TYPES = setOf("video/mp4", "application/mp4", "application/octet-stream", "binary/octet-stream")
+private val SUPPORTED_MEDIA_TYPES = setOf(
+    "video/mp4", "application/mp4", "application/octet-stream", "binary/octet-stream",
+    "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
+    "application/dash+xml",
+)
 
-/** Extracts declared candidates without fetching them. The chosen URL still requires the MP4 probe. */
+/** Extracts declared candidates without fetching them. The chosen URL still requires the direct media probe. */
 internal fun extractVideoUrls(html: String, pageUrl: HttpUrl): List<HttpUrl> =
     extractVideoUrls(Jsoup.parse(html, pageUrl.toString()), pageUrl)
 
@@ -88,7 +92,7 @@ private fun extractVideoUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl
     return document.select("video[src], video > source[src]").asSequence()
         .filter {
             val type = it.attr("type").substringBefore(';').trim().lowercase()
-            type.isEmpty() || type in MP4_COMPATIBLE_TYPES
+            type.isEmpty() || type in SUPPORTED_MEDIA_TYPES
         }
         .map { it.attr("src").trim() }
         .filter { it.isNotEmpty() }
