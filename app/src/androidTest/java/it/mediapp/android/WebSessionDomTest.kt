@@ -17,6 +17,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,6 +90,29 @@ class WebSessionDomTest {
             listOf("https://media.example.com/watch/same-origin.mp4".toHttpUrl()),
             sampleFixture(fixtures),
         )
+    }
+
+    @Test fun samplesAtMostTenDistinctDeclaredCandidatesInOrder() {
+        val fixture = (1..12).joinToString(
+            separator = "\n",
+            prefix = "<!doctype html><video preload=\"none\">",
+            postfix = "</video>",
+        ) { index ->
+            """<source src="clip-$index.mp4"><source src="clip-$index.mp4">"""
+        }
+
+        assertEquals(
+            (1..10).map { "https://media.example.com/watch/clip-$it.mp4".toHttpUrl() },
+            sampleFixture(mapOf(page to fixture)),
+        )
+    }
+
+    @Test fun sanitizesPageTitleWithoutSplittingUnicodeCharacters() {
+        assertNull(sanitizeWebPageTitle(null))
+        assertNull(sanitizeWebPageTitle(" \u202E\u0000 "))
+        assertEquals("Clip 01", sanitizeWebPageTitle("  Clip\u0000 \u202E01  "))
+        val prefix = "a".repeat(139)
+        assertEquals(prefix, sanitizeWebPageTitle(prefix + "\uD83D\uDE00"))
     }
 
     @Test fun configuresPerViewCookiePolicyToRejectThirdParties() {

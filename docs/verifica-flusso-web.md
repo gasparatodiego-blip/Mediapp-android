@@ -14,3 +14,9 @@ L’Issue #15 richiede il passaggio da una pagina autorizzata al player. I casi 
 I controlli WebView non hanno la stessa visibilità sui redirect delle sottorisorse del client OkHttp. La lettura del DOM rispetta le origini del browser e non cattura traffico, cookie, video `blob:` o risposte private. Login cross-origin, pop-up necessari al player, DRM e live sono incompatibilità note. La qualità manuale imposta un tetto di risoluzione e la ripresa conserva la posizione dell’ultimo video solo nella sessione dell’app.
 
 La CI installa gli APK e verifica il percorso su emulatore Android. Il collaudo sul Samsung fisico e una misura comparativa sulla release Veezie 3.4.7 sono verifiche distinte. [Installazione Samsung](installazione-apk.md) · [Matrice comparativa](competitor-analysis.md)
+
+## Incremento di robustezza
+
+L'apertura della pagina interattiva verifica il DNS iniziale con la policy del client nativo. La WebView continua a usare il proprio resolver per le richieste successive. I titoli WebView sono ripuliti e il sito di partenza resta indicato separatamente. Il fallback Open Graph considera un solo URL HTTPS esplicito e i tipi compatibili MP4, HLS o DASH.
+
+Il player usa al massimo due retry automatici per il singolo caricamento per errori transitori selezionati. Accesso negato, risorse mancanti, errori TLS, policy, manifest malformati e protezioni rimangono terminali. Quando viene offerto un retry manuale, il client verifica di nuovo la stessa sorgente. Gli altri candidati restano disponibili. [Policy di caricamento Media3](https://developer.android.com/reference/androidx/media3/exoplayer/upstream/LoadErrorHandlingPolicy)

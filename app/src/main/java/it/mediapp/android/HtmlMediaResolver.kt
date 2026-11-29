@@ -80,10 +80,8 @@ internal class HtmlMediaResolver(client: OkHttpClient, private val direct: Media
 
 private const val MAX_HTML_BYTES = 512L * 1024
 private const val MAX_CANDIDATES = 10
-private val MP4_COMPATIBLE_TYPES = setOf(
+private val SUPPORTED_MEDIA_TYPES = setOf(
     "video/mp4", "application/mp4", "application/octet-stream", "binary/octet-stream",
-)
-private val SUPPORTED_MEDIA_TYPES = MP4_COMPATIBLE_TYPES + setOf(
     "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
     "application/dash+xml",
 )
@@ -98,10 +96,7 @@ private fun extractVideoUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl
     val baseUrl = if (baseHref.isNullOrEmpty()) pageUrl else MediaUrlPolicy.redirect(pageUrl, baseHref)
 
     val declaredSources = document.select("video[src], video > source[src]").asSequence()
-        .filter {
-            val type = it.attr("type").substringBefore(';').trim().lowercase()
-            it.closest("template") == null && (type.isEmpty() || type in SUPPORTED_MEDIA_TYPES)
-        }
+        .filter { it.closest("template") == null && isPlausibleMediaType(it.attr("type")) }
         .map { it.attr("src").trim() }
         .filter { it.isNotEmpty() }
         .mapNotNull { src ->
@@ -117,10 +112,11 @@ internal fun pageTitle(html: String): String? = pageTitle(Jsoup.parse(html))
 
 private fun pageTitle(document: Document): String? {
     val head = document.head().children()
-    val metadata = head.firstOrNull {
+    val metadata = head.singleOrNull {
         it.normalName() == "meta" && it.attr("property") == "og:title"
     }?.attr("content")
-    return sequenceOf(metadata, document.title())
+    val titleElement = head.firstOrNull { it.normalName() == "title" }?.text()
+    return sequenceOf(metadata, titleElement)
         .filterNotNull()
         .map { title ->
             title.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
@@ -136,12 +132,12 @@ private fun extractSecureOpenGraphVideo(document: Document): List<HttpUrl> {
 
     val secureUrl = tags.singleOrNull { it.attr("property") == "og:video:secure_url" } ?: return emptyList()
     val types = tags.filter { it.attr("property") == "og:video:type" }
-    if (types.size > 1 || types.any { !isPlausibleMp4Type(it.attr("content")) }) return emptyList()
+    if (types.size > 1 || types.any { !isPlausibleMediaType(it.attr("content")) }) return emptyList()
 
     return listOfNotNull(MediaUrlPolicy.parse(secureUrl.attr("content")))
 }
 
-private fun isPlausibleMp4Type(value: String): Boolean {
+private fun isPlausibleMediaType(value: String): Boolean {
     val type = value.substringBefore(';').trim().lowercase()
-    return type.isEmpty() || type in MP4_COMPATIBLE_TYPES
+    return type.isEmpty() || type in SUPPORTED_MEDIA_TYPES
 }

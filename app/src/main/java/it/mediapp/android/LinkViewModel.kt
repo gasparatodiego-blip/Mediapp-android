@@ -21,6 +21,7 @@ internal class LinkState(
     val candidates: List<HttpUrl> = emptyList(),
     val title: String? = null,
     val hasEmbeddedContent: Boolean = false,
+    val retryUrl: HttpUrl? = null,
 )
 
 internal class LinkViewModel(
@@ -62,23 +63,35 @@ internal class LinkViewModel(
         val state = mutableState.value
         if (state.analyzing || url !in state.candidates) return
 
+        verifyCandidate(url, state)
+    }
+
+    fun retryPlayback() {
+        val state = mutableState.value
+        val url = state.retryUrl ?: return
+        if (!state.analyzing) verifyCandidate(url, state)
+    }
+
+    private fun verifyCandidate(url: HttpUrl, state: LinkState) {
         mutableState.value = LinkState(state.input, analyzing = true, title = state.title)
         analysis = viewModelScope.launch {
             val result = directResolver.resolve(url).toState(state.input, state.title)
-            mutableState.value = if (result.error == null) {
-                result
-            } else {
-                LinkState(state.input, error = result.error, candidates = state.candidates, title = state.title)
-            }
+            mutableState.value = LinkState(
+                state.input,
+                video = result.video,
+                error = result.error,
+                candidates = state.candidates,
+                title = state.title,
+            )
         }
     }
 
-    fun acceptWebCandidates(urls: List<HttpUrl>) {
+    fun acceptWebCandidates(urls: List<HttpUrl>, pageTitle: String? = null) {
         val state = mutableState.value
         if (state.analyzing) return
         val candidates = urls.asSequence().filter(MediaUrlPolicy::allows).distinct().take(10).toList()
         if (candidates.isNotEmpty()) {
-            mutableState.value = LinkState(state.input, candidates = candidates, title = state.title)
+            mutableState.value = LinkState(state.input, candidates = candidates, title = pageTitle ?: state.title)
         }
     }
 
@@ -92,9 +105,16 @@ internal class LinkViewModel(
 
     fun cancel() = edit(mutableState.value.input)
 
-    fun playbackFailed(video: MediaResolution.Video) {
+    fun playbackFailed(video: MediaResolution.Video, retryAvailable: Boolean) {
         mutableState.update { state ->
-            if (state.video === video) LinkState(state.input, error = LinkError.Playback) else state
+            if (state.video !== video) return@update state
+            LinkState(
+                state.input,
+                error = LinkError.Playback,
+                candidates = state.candidates,
+                title = state.title,
+                retryUrl = video.url.takeIf { retryAvailable },
+            )
         }
     }
 

@@ -59,6 +59,8 @@ private const val MAX_WEB_CANDIDATES = 10
 private const val MAX_CANDIDATE_LENGTH = 8_192
 private const val MAX_SCAN_RESPONSE_LENGTH = 100_000
 private const val SCAN_TIMEOUT_MILLIS = 5_000L
+private const val MAX_WEB_TITLE_INPUT = 1_024
+private const val MAX_WEB_TITLE_LENGTH = 140
 
 internal const val WEB_SESSION_VIDEO_SAMPLER = VIDEO_DOM_SAMPLER_SCRIPT
 
@@ -84,11 +86,19 @@ internal fun decodeWebSessionCandidates(raw: String?): List<HttpUrl> {
         .distinct()
 }
 
+internal fun sanitizeWebPageTitle(title: String?): String? = title
+    ?.take(MAX_WEB_TITLE_INPUT)
+    ?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+    ?.trim()
+    ?.take(MAX_WEB_TITLE_LENGTH)
+    ?.trimEnd(Char::isHighSurrogate)
+    ?.takeIf(String::isNotBlank)
+
 @Composable
 internal fun WebSessionScreen(
     pageUrl: HttpUrl,
     onDismiss: () -> Unit,
-    onCandidates: (List<HttpUrl>) -> Unit,
+    onCandidates: (List<HttpUrl>, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     key(pageUrl) {
@@ -125,18 +135,27 @@ internal fun WebSessionScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = pageUrl.host,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = pageUrl.host,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    state.title?.takeUnless { it.equals(pageUrl.host, ignoreCase = true) }?.let { title ->
+                        Text(
+                            text = title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.web_session_close)) }
             }
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Button(
-                    onClick = { state.scan { latestCandidates(it) } },
+                    onClick = { state.scan { urls, title -> latestCandidates(urls, title) } },
                     enabled = state.ready && activeScan == null,
                 ) {
                     Text(stringResource(R.string.web_session_scan))
@@ -182,6 +201,8 @@ private class WebSessionState(private val initialPage: HttpUrl) {
         private set
     var message by mutableStateOf<Int?>(null)
         private set
+    var title by mutableStateOf<String?>(null)
+        private set
     var rendererGone by mutableStateOf(false)
         private set
     var activeScan by mutableStateOf<Any?>(null)
@@ -192,13 +213,19 @@ private class WebSessionState(private val initialPage: HttpUrl) {
         ready = false
         loading = true
         message = null
+        title = null
     }
 
-    fun pageFinished() {
+    fun pageFinished(pageTitle: String?) {
         if (loading) {
             loading = false
             ready = true
+            updateTitle(pageTitle)
         }
+    }
+
+    fun updateTitle(pageTitle: String?) {
+        if (ready) title = sanitizeWebPageTitle(pageTitle)
     }
 
     fun navigationBlocked() {
@@ -210,6 +237,7 @@ private class WebSessionState(private val initialPage: HttpUrl) {
         loading = false
         ready = false
         message = reason
+        title = null
     }
 
     fun rendererExited() {
@@ -217,7 +245,7 @@ private class WebSessionState(private val initialPage: HttpUrl) {
         loadFailed()
     }
 
-    fun scan(onCandidates: (List<HttpUrl>) -> Unit) {
+    fun scan(onCandidates: (List<HttpUrl>, String?) -> Unit) {
         val activeView = view ?: return
         val page = activeView.url ?: return
         if (!ready || activeScan != null || !allowsWebSessionNavigation(initialPage, page)) return
@@ -232,7 +260,8 @@ private class WebSessionState(private val initialPage: HttpUrl) {
             if (candidates.isEmpty()) {
                 message = R.string.web_session_no_candidates
             } else {
-                onCandidates(candidates)
+                updateTitle(activeView.title)
+                onCandidates(candidates, title)
             }
         }
     }
@@ -271,11 +300,15 @@ internal fun configureWebSessionSettings(view: WebView) {
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
 }
 
-internal class WebSessionChromeClient : WebChromeClient() {
+internal class WebSessionChromeClient(
+    private val onTitleReceived: (WebView, String?) -> Unit = { _, _ -> },
+) : WebChromeClient() {
     override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message) =
         false
 
     override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+    override fun onReceivedTitle(view: WebView, title: String?) = onTitleReceived(view, title)
 }
 
 private fun createSessionView(
@@ -284,7 +317,12 @@ private fun createSessionView(
     state: WebSessionState,
 ): WebView = WebView(context).apply {
     configureWebSessionSettings(this)
-    webChromeClient = WebSessionChromeClient()
+    webChromeClient = WebSessionChromeClient { view, title ->
+        val currentPage = view.url
+        if (currentPage != null && allowsWebSessionNavigation(pageUrl, currentPage)) {
+            state.updateTitle(title)
+        }
+    }
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val destination = request.url.toString()
@@ -315,7 +353,7 @@ private fun createSessionView(
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            if (url == view.url && allowsWebSessionNavigation(pageUrl, url)) state.pageFinished()
+            if (url == view.url && allowsWebSessionNavigation(pageUrl, url)) state.pageFinished(view.title)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

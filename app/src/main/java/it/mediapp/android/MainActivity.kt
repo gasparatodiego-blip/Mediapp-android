@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
@@ -93,15 +97,29 @@ class MainActivity : ComponentActivity() {
 private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpClient) {
     val focusManager = LocalFocusManager.current
     var browserPage by remember { mutableStateOf<HttpUrl?>(null) }
+    var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
+    var browserError by remember(state.input) { mutableStateOf<LinkError?>(null) }
+    LaunchedEffect(pendingPage) {
+        val pending = pendingPage ?: return@LaunchedEffect
+        try {
+            withContext(Dispatchers.IO) { client.dns.lookup(pending.host) }
+            browserPage = pending
+        } catch (_: BlockedMediaRequest) {
+            browserError = LinkError.Blocked
+        } catch (_: IOException) {
+            browserError = LinkError.Network
+        }
+        pendingPage = null
+    }
     Scaffold { insets ->
         val page = browserPage
         if (page != null) {
             WebSessionScreen(
                 pageUrl = page,
                 onDismiss = { browserPage = null },
-                onCandidates = { candidates ->
+                onCandidates = { candidates, title ->
                     if (candidates.isNotEmpty()) {
-                        model.acceptWebCandidates(candidates)
+                        model.acceptWebCandidates(candidates, title)
                         browserPage = null
                     }
                 },
@@ -137,28 +155,31 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
             } else {
                 Button(onClick = {
                     focusManager.clearFocus()
-                    model.analyze()
+                    browserError = null
+                    if (state.retryUrl != null) model.retryPlayback() else model.analyze()
                 }) {
                     Text(stringResource(
-                        if (state.error == LinkError.Playback) R.string.retry_playback else R.string.analyze,
+                        if (state.retryUrl != null) R.string.retry_playback else R.string.analyze,
                     ))
                 }
             }
             val pageUrl = MediaUrlPolicy.parse(state.input)
             if (!state.analyzing && state.video == null && pageUrl != null) {
-                OutlinedButton(onClick = {
+                OutlinedButton(enabled = pendingPage == null, onClick = {
                     focusManager.clearFocus()
-                    browserPage = pageUrl
+                    browserError = null
+                    pendingPage = pageUrl
                 }) {
                     Text(stringResource(R.string.open_web_session))
                 }
             }
             state.title?.let { title -> Text(title, style = MaterialTheme.typography.titleLarge) }
             if (state.hasEmbeddedContent) Text(stringResource(R.string.detected_embed))
-            state.error?.let { error ->
+            if (pendingPage != null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            (browserError ?: state.error)?.let { error ->
                 Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
             }
-            if (!state.analyzing && state.candidates.isNotEmpty()) {
+            if (!state.analyzing && state.video == null && state.candidates.isNotEmpty()) {
                 Text(stringResource(R.string.choose_source), style = MaterialTheme.typography.titleMedium)
                 state.candidates.forEachIndexed { index, candidate ->
                     OutlinedButton(
@@ -175,7 +196,7 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
                     client = client,
                     initialPositionMs = model.resumePosition(video),
                     onPosition = { position, duration -> model.savePosition(video, position, duration) },
-                    onError = { model.playbackFailed(video) },
+                    onError = { error -> model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null) },
                 )
                 TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
             }
@@ -190,7 +211,7 @@ private fun VideoPlayer(
     client: OkHttpClient,
     initialPositionMs: Long,
     onPosition: (Long, Long) -> Unit,
-    onError: () -> Unit,
+    onError: (PlaybackException) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -204,7 +225,7 @@ private fun VideoPlayer(
     var qualityLevels by remember(player) { mutableStateOf(emptyList<Int>()) }
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) = onError()
+            override fun onPlayerError(error: PlaybackException) = onError(error)
 
             override fun onTracksChanged(tracks: Tracks) {
                 qualityLevels = tracks.groups.asSequence()
