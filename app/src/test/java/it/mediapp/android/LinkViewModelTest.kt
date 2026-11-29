@@ -57,7 +57,7 @@ class LinkViewModelTest {
         val candidate = "https://example.com/video.mp4".toHttpUrl()
         val model = LinkViewModel(
             resolver = resolving { MediaResolution.Candidates(listOf(candidate)) },
-            directResolver = resolving { MediaResolution.Mp4(it) },
+            directResolver = resolving { MediaResolution.Video(it, MediaFormat.MP4) },
         )
 
         model.edit("https://example.com/watch")
@@ -76,7 +76,7 @@ class LinkViewModelTest {
             resolver = resolving { MediaResolution.Candidates(listOf(first, second)) },
             directResolver = resolving {
                 verified.add(it)
-                MediaResolution.Mp4(it)
+                MediaResolution.Video(it, MediaFormat.MP4)
             },
         )
 
