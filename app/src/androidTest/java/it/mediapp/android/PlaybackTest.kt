@@ -2,9 +2,11 @@ package it.mediapp.android
 
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
@@ -33,6 +35,21 @@ class PlaybackTest {
             "https://mdn.github.io/learning-area/html/multimedia-and-embedding/" +
                 "video-and-audio-content/multiple-video-formats.html",
         )
+        assertVideoPlays()
+    }
+
+    @Test fun selectsAnMp4FromTheWetMultimediaDemo() {
+        enterLink(
+            "https://wet-boew.github.io/gcweb-compiled-demos/" +
+                "wetboew-demos/multimedia/multimedia-en.html",
+        )
+        val host = "wet-boew.github.io"
+        val second = hasText(compose.activity.getString(R.string.source_option, 2, host))
+        val first = compose.onNodeWithText(compose.activity.getString(R.string.source_option, 1, host))
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(second).fetchSemanticsNodes().isNotEmpty()
+        }
+        first.performScrollTo().performClick()
         assertVideoPlays()
     }
 

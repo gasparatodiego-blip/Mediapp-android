@@ -4,7 +4,7 @@ L’Issue #15 richiede il passaggio da una pagina autorizzata al player. I casi 
 
 | Caso | Mediapp e prova |
 | --- | --- |
-| Incolla URL e riproduci | Test strumentali su MP4 diretto, MP4 da una pagina HTML, HLS e DASH VOD in chiaro. |
+| Incolla URL e riproduci | Test strumentali su MP4 diretto, MP4 da una pagina MDN e scelta multipla nella demo pubblica WET, HLS e DASH VOD in chiaro. [Demo WET](https://wet-boew.github.io/gcweb-compiled-demos/wetboew-demos/multimedia/multimedia-en.html) |
 | Ricerca dopo interazione nella pagina | Fixture WebView HTTPS intercettata dal test. Uno script della fixture aggiunge un elemento sorgente e la lettura del DOM verifica il candidato. Il resolver Media3 verifica nuovamente l’URL quando viene scelto. |
 | Frame incorporati | Fixture WebView same-origin con candidato letto e cross-origin escluso dalla lettura. La pagina originale resta responsabile dei permessi di incorporamento. |
 | Pop-up e redirect | Test del rifiuto delle nuove finestre con e senza gesto. Test JVM per navigazione HTTPS same-origin, redirect cross-origin e destinazioni fuori policy. |
