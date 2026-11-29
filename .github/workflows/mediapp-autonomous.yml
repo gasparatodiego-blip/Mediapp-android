@@ -1,0 +1,55 @@
+name: Mediapp Codex subscription probe
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mediapp-autonomous.yml
+      - scripts/check-codex-subscription.sh
+      - scripts/test-codex-subscription.sh
+      - docs/AUTONOMOUS_DEVELOPMENT.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mediapp-codex-subscription
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: ./scripts/test-codex-subscription.sh
+
+  probe:
+    needs: validate
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      github.event.repository.private &&
+      vars.MEDIAPP_CODEX_SUBSCRIPTION_PROBE == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    environment: codex-subscription
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Stage the reviewed probe outside the checkout
+        run: |
+          install -m 700 scripts/check-codex-subscription.sh "$RUNNER_TEMP/check-codex-subscription.sh"
+      - name: Install pinned Codex CLI
+        working-directory: ${{ runner.temp }}
+        run: npm install --prefix "$RUNNER_TEMP/mediapp-cli" --no-audit --no-fund @openai/codex@0.172.0
+      - name: Test the workspace credential without repository writes
+        working-directory: ${{ runner.temp }}
+        env:
+          CODEX_ACCESS_TOKEN: ${{ secrets.CODEX_ACCESS_TOKEN }}
+          OPENAI_API_KEY: ''
+          CODEX_API_KEY: ''
+        run: |
+          "$RUNNER_TEMP/check-codex-subscription.sh" "$RUNNER_TEMP/mediapp-cli/node_modules/.bin/codex"
