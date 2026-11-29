@@ -1,29 +1,24 @@
-# Mediapp autonomous development — setup and boundaries
+# Mediapp automation using existing ChatGPT Codex login (experimental)
 
-This proposal is **not active by default**. It cannot launch ChatGPT Codex Cloud sessions using the user's ChatGPT subscription. It uses the official Codex CLI with an OpenAI API key, which may incur separate API charges. Do not enable without explicit approval and a spending cap.
+**Status: proposed only; OFF by default; not tested or authenticated.** No paid OpenAI API is used by this workflow. It attempts to use the existing Codex CLI ChatGPT sign-in, subject to the user's plan limits, authentication policy and session validity. GitHub Actions quotas may also apply.
 
-## Prerequisites
-1. Review and merge the proposed workflow after security review.
-2. Obtain explicit approval for API billing and set an account/project budget limit.
-3. Configure repository secret `OPENAI_API_KEY` with a scoped, authorized API credential. Never put a ChatGPT browser session token in GitHub.
-4. Configure repository variable `MEDIAPP_AUTONOMOUS_ENABLED=true` only after the preceding steps.
-5. Ensure repository Actions permissions permit pull request creation; otherwise the job will fail safely.
+## Requirements before activation
+1. Security-review and merge the workflow PR.
+2. Confirm that the current Codex CLI supports the user's ChatGPT authentication on an ephemeral hosted runner. Authentication export/reuse may be unsupported or unsafe; **never paste a password, browser cookie, session token or login file into this chat or a GitHub issue**.
+3. If an approved secure mechanism exists, configure the repository secret `CODEX_AUTH_JSON_B64` with the Codex CLI's officially supported auth file, base64 encoded. This secret grants account access to the runner: only proceed after understanding and accepting this risk. Avoid long-lived shared credentials; rotate/revoke if exposed. An alternative is a trusted self-hosted runner already signed into Codex.
+4. Set repository variable `MEDIAPP_AUTONOMOUS_ENABLED=true` only after successful review and authentication test. It remains false/absent otherwise.
+5. GitHub Actions workflow permissions must allow creating draft PRs. If not, it will fail.
 
-## Behavior
-- A schedule attempts one cycle every 30 minutes, subject to GitHub scheduling and quotas; runs may be delayed or skipped.
-- Each run starts a fresh writable runner, runs a bounded Codex coding task, and proposes a draft pull request.
-- Jobs do not merge code, release APKs, or bypass code review.
-- A concurrency group prevents overlapping cycles, but cycles do not automatically consume or merge previous draft PRs. Human or separately approved review/integration is still required.
-- GitHub-hosted runners have per-job time limits; this is **periodic unattended execution**, not uninterrupted H24.
-- CI on draft PRs should compile and test. Actual Samsung testing and source compatibility remain separate.
+## Operation and limits
+- One job is attempted every 30 minutes, subject to scheduling and quotas. A job runs a bounded CLI coding task and proposes a draft PR. It does not merge, release, or publish anything.
+- Subsequent cycles start from main and do **not** automatically integrate earlier draft PRs; this is not a complete autonomous software house.
+- The ChatGPT subscription is not an unlimited API service. Limits, login expiry, runner restrictions, GitHub Actions quotas, and security policies may prevent unattended use.
+- Codex can read files accessible to its runner, including its auth file; the environment must be treated as sensitive. No user credentials should be copied to logs or PRs.
+- No additional paid API or purchase is authorized.
 
-## Verification before claiming success
-- Verify an authenticated CLI run starts and exits successfully.
-- Verify a real code change, draft PR, and CI.
-- Verify a second scheduled cycle starts without human input.
-- Measure API usage and cost. Disable variable immediately if costs exceed the approved cap.
+## Proof required
+Verify an actual CLI login, one coding run, one draft PR and CI, then a second scheduled run without manual intervention. Until then do not claim the agents are autonomous or that HTTP 401 has been fixed.
 
-## Current blockers
-- Previous HTTP 401 was for Codex Cloud authentication, not GitHub Actions.
-- Previous read-only filesystem was a separate environment limitation; GitHub-hosted runners normally provide writable workspaces, but that must be confirmed in an actual run.
-- No credential has been configured by this PR. No spending has been authorized.
+## Known separate errors
+- The earlier Codex Cloud HTTP 401 indicates an unauthorized request to that endpoint. This workflow does not fix Codex Cloud.
+- A prior CLI attempt ran in a read-only environment. GitHub runners normally have writable workspaces, but this must be confirmed by execution.
