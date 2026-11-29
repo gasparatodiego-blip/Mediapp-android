@@ -45,14 +45,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import okhttp3.OkHttpClient
 
@@ -65,7 +61,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val factory = viewModelFactory {
             initializer {
-                val direct = DirectMp4Resolver(client)
+                val direct = DirectMediaResolver(client)
                 LinkViewModel(HtmlMediaResolver(client, direct), direct)
             }
         }
@@ -147,14 +143,12 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(video: MediaResolution.Mp4, client: OkHttpClient, onError: () -> Unit) {
+private fun VideoPlayer(video: MediaResolution.Video, client: OkHttpClient, onError: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(video, client) {
         ExoPlayer.Builder(context).build().apply {
-            val item = MediaItem.Builder().setUri(video.url.toString()).setMimeType(MimeTypes.VIDEO_MP4).build()
-            val dataSource = OkHttpDataSource.Factory(client)
-            setMediaSource(ProgressiveMediaSource.Factory(dataSource).createMediaSource(item))
+            setMediaSource(createMediaSource(video, client))
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
         }
     }

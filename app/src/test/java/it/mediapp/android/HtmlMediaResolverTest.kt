@@ -110,4 +110,22 @@ class HtmlMediaResolverTest {
         assertTrue(extractVideoUrls("<head><template>$tag</template></head>", page).isEmpty())
         assertTrue(extractVideoUrls("<body>$tag</body>", page).isEmpty())
     }
+
+    @Test fun keepsDeclaredHlsAndDashWhileFilteringOtherTypes() {
+        val html = """
+            <video>
+              <source src="master" type="application/vnd.apple.mpegurl">
+              <source src="manifest.mpd" type="application/dash+xml">
+              <source src="other.webm" type="video/webm">
+            </video>
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                "https://media.example.com/watch/master".toHttpUrl(),
+                "https://media.example.com/watch/manifest.mpd".toHttpUrl(),
+            ),
+            extractVideoUrls(html, page),
+        )
+    }
 }

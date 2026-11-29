@@ -1,0 +1,81 @@
+package it.mediapp.android
+
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+
+internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
+    private val probeClient = client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+
+    override suspend fun resolve(url: HttpUrl): MediaResolution = suspendCancellableCoroutine { continuation ->
+        val request = Request.Builder().url(url).header("Range", "bytes=0-${PROBE_BYTES - 1}").build()
+        val call = probeClient.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resume(networkFailure(e))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = try {
+                    response.use { inspect(it) }
+                } catch (e: IOException) {
+                    networkFailure(e)
+                }
+                continuation.resume(result)
+            }
+        })
+    }
+
+    private fun inspect(response: Response): MediaResolution {
+        if (response.code in setOf(401, 403, 451)) return MediaResolution.AccessDenied
+        if (response.code >= 500) return MediaResolution.NetworkError
+        if (response.code !in setOf(200, 206)) return MediaResolution.Unsupported
+        if (response.code == 206 &&
+            response.header("Content-Range")?.startsWith("bytes 0-", ignoreCase = true) != true
+        ) return MediaResolution.Unsupported
+
+        val body = response.body ?: return MediaResolution.Unsupported
+        val source = body.source()
+        source.request(PROBE_BYTES)
+        val prefix = source.readByteArray(minOf(source.buffer.size, PROBE_BYTES))
+        val format = identifyFormat(prefix, body.contentType()?.toString()) ?: return MediaResolution.Unsupported
+        return MediaResolution.Video(response.request.url, format)
+    }
+
+    private fun networkFailure(error: IOException): MediaResolution =
+        if (error is BlockedMediaRequest) MediaResolution.Blocked else MediaResolution.NetworkError
+}
+
+private const val PROBE_BYTES = 12L
+private val GENERIC_MEDIA_TYPES = setOf("application/octet-stream", "binary/octet-stream")
+private val MP4_TYPES = setOf("video/mp4", "application/mp4") + GENERIC_MEDIA_TYPES
+private val HLS_TYPES = setOf(
+    "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
+    "text/plain",
+) + GENERIC_MEDIA_TYPES
+private val DASH_TYPES = setOf("application/dash+xml", "application/xml", "text/xml", "text/plain") + GENERIC_MEDIA_TYPES
+
+/** The bounded network probe classifies candidates. Media3 still verifies and parses each manifest. */
+internal fun identifyFormat(prefix: ByteArray, contentType: String?): MediaFormat? {
+    val mime = contentType?.substringBefore(';')?.trim()?.lowercase()
+    if ((mime == null || mime in MP4_TYPES) && prefix.size >= PROBE_BYTES &&
+        String(prefix, 4, 4, Charsets.US_ASCII) == "ftyp"
+    ) return MediaFormat.MP4
+
+    val header = prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+    if ((mime == null || mime in HLS_TYPES) && header.startsWith("#EXTM3U")) return MediaFormat.HLS
+    val mpdRoot = header.startsWith("<MPD ") || header.startsWith("<MPD>") ||
+        header.startsWith("<MPD\n") || header.startsWith("<MPD\r") || header.startsWith("<MPD\t")
+    if ((mime == null || mime in DASH_TYPES) &&
+        (mpdRoot || mime == "application/dash+xml" && header.startsWith("<?xml"))
+    ) return MediaFormat.DASH
+    return null
+}
