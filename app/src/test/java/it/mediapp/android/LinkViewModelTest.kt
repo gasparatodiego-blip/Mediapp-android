@@ -121,6 +121,45 @@ class LinkViewModelTest {
         assertEquals(page, model.state.value.input)
     }
 
+    @Test fun webCandidatesAreFilteredAndRequireAnExplicitChoice() {
+        val candidate = "https://cdn.example.com/clip.m3u8".toHttpUrl()
+        val rejected = "https://127.0.0.1/clip.mp4".toHttpUrl()
+        val checked = mutableListOf<HttpUrl>()
+        val model = LinkViewModel(resolving {
+            checked.add(it)
+            MediaResolution.Video(it, MediaFormat.HLS)
+        })
+        model.edit("https://example.com/watch")
+        model.acceptWebCandidates(listOf(candidate, rejected, candidate))
+
+        assertEquals(listOf(candidate), model.state.value.candidates)
+        assertTrue(checked.isEmpty())
+        model.selectCandidate(candidate)
+        assertEquals(listOf(candidate), checked)
+        assertEquals(MediaFormat.HLS, model.state.value.video?.format)
+    }
+
+    @Test fun pageTitleIsKeptThroughPlaybackAndResumeUsesOnlyTheSameVideo() {
+        val source = "https://cdn.example.com/clip.mp4".toHttpUrl()
+        val model = LinkViewModel(
+            resolving { MediaResolution.Candidates(listOf(source), "Film di prova") },
+            resolving { MediaResolution.Video(it, MediaFormat.MP4) },
+        )
+        model.edit("https://example.com/watch")
+        model.analyze()
+        val video = requireNotNull(model.state.value.video)
+        assertEquals("Film di prova", model.state.value.title)
+        model.savePosition(video, 13_000, 40_000)
+        assertEquals(13_000L, model.resumePosition(video))
+        assertEquals(0L, model.resumePosition(MediaResolution.Video(
+            "https://cdn.example.com/other.mp4".toHttpUrl(), MediaFormat.MP4,
+        )))
+        model.savePosition(video, 40_000, 40_000)
+        assertEquals(0L, model.resumePosition(video))
+        model.savePosition(video, 20_000, Long.MIN_VALUE)
+        assertEquals(0L, model.resumePosition(video))
+    }
+
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =
         object : MediaResolver {
             override suspend fun resolve(url: HttpUrl): MediaResolution = resolve.invoke(url)

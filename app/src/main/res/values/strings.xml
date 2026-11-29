@@ -15,4 +15,10 @@
     <string name="error_access">Il server richiede accesso o ha negato la richiesta. Usa un link autorizzato.</string>
     <string name="error_network">Impossibile contattare il server. Controlla la connessione e riprova.</string>
     <string name="error_playback">Riproduzione non riuscita. Verifica che il video sia disponibile e compatibile.</string>
+    <string name="open_web_session">Apri pagina interattiva</string>
+    <string name="retry_playback">Riprova riproduzione</string>
+    <string name="quality_picker">Qualità: %1$s</string>
+    <string name="quality_auto">Automatica</string>
+    <string name="quality_max">Fino a %1$dp</string>
+    <string name="detected_embed">La pagina contiene un iframe. Puoi aprire la pagina interattiva per cercare un video compatibile.</string>
 </resources>

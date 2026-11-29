@@ -32,3 +32,5 @@ python3 -m unittest discover -v -s scripts/automation
 ```
 
 Il triage consegna una proposta di presa in carico. Una nuova sessione Codex o un'integrazione esplicitamente autorizzata è necessaria per eseguire il task e aprire una PR.
+
+Nel branch di integrazione i job pianificati sono abilitabili con la variabile di repository `MEDIAPP_ENABLE_SCHEDULED_CI=true`, dopo aver verificato le quote incluse. Le verifiche della PR continuano senza questa impostazione.

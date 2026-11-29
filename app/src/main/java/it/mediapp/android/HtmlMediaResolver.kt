@@ -66,7 +66,12 @@ internal class HtmlMediaResolver(client: OkHttpClient, private val direct: Media
             Jsoup.parse(it, mediaType.charset()?.name(), pageUrl.toString())
         }
         val candidates = extractVideoUrls(document, pageUrl)
-        return if (candidates.isEmpty()) MediaResolution.Unsupported else MediaResolution.Candidates(candidates)
+        val title = pageTitle(document)
+        return if (candidates.isEmpty()) {
+            MediaResolution.Page(title, extractIframeUrls(document, pageUrl).isNotEmpty())
+        } else {
+            MediaResolution.Candidates(candidates, title)
+        }
     }
 
     private fun networkFailure(error: IOException): MediaResolution =
@@ -106,6 +111,22 @@ private fun extractVideoUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl
         .take(MAX_CANDIDATES)
         .toList()
     return declaredSources.ifEmpty { extractSecureOpenGraphVideo(document) }
+}
+
+internal fun pageTitle(html: String): String? = pageTitle(Jsoup.parse(html))
+
+private fun pageTitle(document: Document): String? {
+    val head = document.head().children()
+    val metadata = head.firstOrNull {
+        it.normalName() == "meta" && it.attr("property") == "og:title"
+    }?.attr("content")
+    return sequenceOf(metadata, document.title())
+        .filterNotNull()
+        .map { title ->
+            title.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+                .trim().take(140)
+        }
+        .firstOrNull(String::isNotBlank)
 }
 
 private fun extractSecureOpenGraphVideo(document: Document): List<HttpUrl> {

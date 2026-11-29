@@ -19,6 +19,8 @@ internal class LinkState(
     val video: MediaResolution.Video? = null,
     val error: LinkError? = null,
     val candidates: List<HttpUrl> = emptyList(),
+    val title: String? = null,
+    val hasEmbeddedContent: Boolean = false,
 )
 
 internal class LinkViewModel(
@@ -28,6 +30,7 @@ internal class LinkViewModel(
     private val mutableState = MutableStateFlow(LinkState())
     val state = mutableState.asStateFlow()
     private var analysis: Job? = null
+    private var resume: Pair<HttpUrl, Long>? = null
 
     fun edit(input: String) {
         analysis?.cancel()
@@ -45,11 +48,12 @@ internal class LinkViewModel(
         mutableState.value = LinkState(input, analyzing = true)
         analysis = viewModelScope.launch {
             val result = resolver.resolve(url)
-            val singleSource = (result as? MediaResolution.Candidates)?.urls?.singleOrNull()
+            val discovery = result as? MediaResolution.Candidates
+            val singleSource = discovery?.urls?.singleOrNull()
             mutableState.value = if (singleSource == null) {
                 result.toState(input)
             } else {
-                directResolver.resolve(singleSource).toState(input)
+                directResolver.resolve(singleSource).toState(input, discovery?.title)
             }
         }
     }
@@ -58,15 +62,32 @@ internal class LinkViewModel(
         val state = mutableState.value
         if (state.analyzing || url !in state.candidates) return
 
-        mutableState.value = LinkState(state.input, analyzing = true)
+        mutableState.value = LinkState(state.input, analyzing = true, title = state.title)
         analysis = viewModelScope.launch {
-            val result = directResolver.resolve(url).toState(state.input)
+            val result = directResolver.resolve(url).toState(state.input, state.title)
             mutableState.value = if (result.error == null) {
                 result
             } else {
-                LinkState(state.input, error = result.error, candidates = state.candidates)
+                LinkState(state.input, error = result.error, candidates = state.candidates, title = state.title)
             }
         }
+    }
+
+    fun acceptWebCandidates(urls: List<HttpUrl>) {
+        val state = mutableState.value
+        if (state.analyzing) return
+        val candidates = urls.asSequence().filter(MediaUrlPolicy::allows).distinct().take(10).toList()
+        if (candidates.isNotEmpty()) {
+            mutableState.value = LinkState(state.input, candidates = candidates, title = state.title)
+        }
+    }
+
+    fun resumePosition(video: MediaResolution.Video): Long =
+        resume?.takeIf { it.first == video.url }?.second ?: 0L
+
+    fun savePosition(video: MediaResolution.Video, positionMs: Long, durationMs: Long) {
+        val position = positionMs.takeIf { durationMs > 0 && it >= 5_000 && it < durationMs - 5_000 } ?: 0L
+        resume = video.url to position
     }
 
     fun cancel() = edit(mutableState.value.input)
@@ -77,9 +98,15 @@ internal class LinkViewModel(
         }
     }
 
-    private fun MediaResolution.toState(input: String): LinkState = when (this) {
-        is MediaResolution.Video -> LinkState(input, video = this)
-        is MediaResolution.Candidates -> LinkState(input, candidates = urls)
+    private fun MediaResolution.toState(input: String, title: String? = null): LinkState = when (this) {
+        is MediaResolution.Video -> LinkState(input, video = this, title = title)
+        is MediaResolution.Candidates -> LinkState(input, candidates = urls, title = this.title)
+        is MediaResolution.Page -> LinkState(
+            input,
+            error = LinkError.Unsupported.takeUnless { hasEmbeddedContent },
+            title = this.title,
+            hasEmbeddedContent = hasEmbeddedContent,
+        )
         MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
         MediaResolution.Unsupported -> LinkState(input, error = LinkError.Unsupported)
         MediaResolution.NetworkError -> LinkState(input, error = LinkError.Network)

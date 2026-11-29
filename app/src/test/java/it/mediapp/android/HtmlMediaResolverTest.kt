@@ -128,4 +128,12 @@ class HtmlMediaResolverTest {
             extractVideoUrls(html, page),
         )
     }
+
+    @Test fun prefersExplicitActiveTitleAndFallsBackToDocumentTitle() {
+        assertEquals("Video di prova", pageTitle("""
+            <head><meta property="og:title" content=" Video di prova "><title>Pagina</title></head>
+        """))
+        assertEquals("Titolo", pageTitle("<title>Titolo</title>"))
+        assertEquals(null, pageTitle("<p>no title</p>"))
+    }
 }

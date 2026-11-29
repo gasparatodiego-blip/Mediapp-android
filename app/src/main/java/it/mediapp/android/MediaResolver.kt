@@ -11,7 +11,8 @@ enum class MediaFormat { MP4, HLS, DASH }
 sealed interface MediaResolution {
     // Keep the URL in memory and out of user messages, logs and saved state.
     class Video(val url: HttpUrl, val format: MediaFormat) : MediaResolution
-    class Candidates(val urls: List<HttpUrl>) : MediaResolution
+    class Candidates(val urls: List<HttpUrl>, val title: String? = null) : MediaResolution
+    class Page(val title: String?, val hasEmbeddedContent: Boolean) : MediaResolution
     data object AccessDenied : MediaResolution
     data object Unsupported : MediaResolution
     data object NetworkError : MediaResolution
