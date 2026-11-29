@@ -109,6 +109,37 @@ class HtmlMediaResolverTest {
         assertTrue(extractVideoUrls("<head>$tag$tag</head>", page).isEmpty())
         assertTrue(extractVideoUrls("<head><template>$tag</template></head>", page).isEmpty())
         assertTrue(extractVideoUrls("<body>$tag</body>", page).isEmpty())
+        val multipleTypes = """
+            <head>
+                $tag
+                <meta property="og:video:type" content="video/mp4">
+                <meta property="og:video:type" content="application/dash+xml">
+            </head>
+        """.trimIndent()
+        assertTrue(extractVideoUrls(multipleTypes, page).isEmpty())
+        val multipleRoots = """
+            <head>
+                <meta property="og:video" content="https://media.example.net/other.mp4">
+                <meta property="og:video:url" content="https://media.example.net/clip.mp4">
+                $tag
+            </head>
+        """.trimIndent()
+        assertTrue(extractVideoUrls(multipleRoots, page).isEmpty())
+    }
+
+    @Test fun acceptsSecureOpenGraphHlsAndDashUrls() {
+        listOf(
+            "application/vnd.apple.mpegurl; charset=utf-8" to "https://media.example.net/live",
+            "application/dash+xml" to "https://media.example.net/manifest.mpd",
+        ).forEach { (type, url) ->
+            val html = """
+                <head>
+                    <meta property="og:video:secure_url" content="$url">
+                    <meta property="og:video:type" content="$type">
+                </head>
+            """.trimIndent()
+            assertEquals(listOf(url.toHttpUrl()), extractVideoUrls(html, page))
+        }
     }
 
     @Test fun keepsDeclaredHlsAndDashWhileFilteringOtherTypes() {
@@ -135,5 +166,16 @@ class HtmlMediaResolverTest {
         """))
         assertEquals("Titolo", pageTitle("<title>Titolo</title>"))
         assertEquals(null, pageTitle("<p>no title</p>"))
+    }
+
+    @Test fun ignoresInertAndAmbiguousTitles() {
+        assertEquals(null, pageTitle("<head><template><title>Inerte</title></template></head>"))
+        assertEquals("Pagina", pageTitle("""
+            <head>
+                <meta property="og:title" content="Primo">
+                <meta property="og:title" content="Secondo">
+                <title>Pagina</title>
+            </head>
+        """))
     }
 }

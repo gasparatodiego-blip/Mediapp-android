@@ -160,6 +160,28 @@ class LinkViewModelTest {
         assertEquals(0L, model.resumePosition(video))
     }
 
+    @Test fun retriesTheFailedSelectedSourceAndKeepsOtherCandidates() {
+        val first = "https://example.com/a.mp4".toHttpUrl()
+        val chosen = "https://example.com/b.mpd".toHttpUrl()
+        val probed = mutableListOf<HttpUrl>()
+        val model = LinkViewModel(resolving { error("Unexpected page search") }, resolving {
+            probed.add(it)
+            MediaResolution.Video(it, MediaFormat.DASH)
+        })
+        model.edit("https://example.com/watch")
+        model.acceptWebCandidates(listOf(first, chosen), "Titolo pagina")
+        model.selectCandidate(chosen)
+        model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = true)
+        assertEquals(listOf(first, chosen), model.state.value.candidates)
+        assertEquals(chosen, model.state.value.retryUrl)
+        model.retryPlayback()
+        assertEquals(listOf(chosen, chosen), probed)
+        assertEquals("Titolo pagina", model.state.value.title)
+        model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = false)
+        model.retryPlayback()
+        assertEquals(listOf(chosen, chosen), probed)
+    }
+
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =
         object : MediaResolver {
             override suspend fun resolve(url: HttpUrl): MediaResolution = resolve.invoke(url)

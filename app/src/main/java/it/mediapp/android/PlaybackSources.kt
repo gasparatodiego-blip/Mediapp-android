@@ -40,12 +40,17 @@ internal fun createMediaSource(video: MediaResolution.Video, client: OkHttpClien
             },
         )
         .build()
+    val retryPolicy = PlaybackRetry()
     return when (video.format) {
-        MediaFormat.MP4 -> ProgressiveMediaSource.Factory(dataSource).createMediaSource(item)
+        MediaFormat.MP4 -> ProgressiveMediaSource.Factory(dataSource)
+            .setLoadErrorHandlingPolicy(retryPolicy)
+            .createMediaSource(item)
         MediaFormat.HLS -> HlsMediaSource.Factory(dataSource)
+            .setLoadErrorHandlingPolicy(retryPolicy)
             .setPlaylistParserFactory(ClearHlsPlaylistParsers())
             .createMediaSource(item)
         MediaFormat.DASH -> DashMediaSource.Factory(dataSource)
+            .setLoadErrorHandlingPolicy(retryPolicy)
             .setManifestParser(clearDashParser())
             .createMediaSource(item)
     }
