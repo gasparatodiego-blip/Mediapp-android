@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -62,7 +63,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val factory = viewModelFactory { initializer { LinkViewModel(DirectMp4Resolver(client)) } }
+        val factory = viewModelFactory {
+            initializer {
+                val direct = DirectMp4Resolver(client)
+                LinkViewModel(HtmlMediaResolver(client, direct), direct)
+            }
+        }
         val model = ViewModelProvider(this, factory)[LinkViewModel::class.java]
         setContent {
             MaterialTheme(
@@ -119,6 +125,17 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
             }
             state.error?.let { error ->
                 Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
+            }
+            if (!state.analyzing && state.candidates.isNotEmpty()) {
+                Text(stringResource(R.string.choose_source), style = MaterialTheme.typography.titleMedium)
+                state.candidates.forEachIndexed { index, candidate ->
+                    OutlinedButton(
+                        onClick = { model.selectCandidate(candidate) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.source_option, index + 1, candidate.host))
+                    }
+                }
             }
             state.video?.let { video ->
                 VideoPlayer(video, client) { model.playbackFailed(video) }
