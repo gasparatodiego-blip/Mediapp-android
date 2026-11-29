@@ -99,13 +99,14 @@ internal fun mediaClient(): OkHttpClient = OkHttpClient.Builder()
     .followRedirects(false)
     .followSslRedirects(false)
     .proxy(Proxy.NO_PROXY)
-    .dns { host ->
-        Dns.SYSTEM.lookup(host).also { addresses ->
-            if (addresses.isEmpty() || addresses.any { !MediaUrlPolicy.isPublic(it) }) {
-                throw BlockedMediaRequest()
+    .dns(object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> =
+            Dns.SYSTEM.lookup(hostname).also { addresses ->
+                if (addresses.isEmpty() || addresses.any { !MediaUrlPolicy.isPublic(it) }) {
+                    throw BlockedMediaRequest()
+                }
             }
-        }
-    }
+    })
     .connectTimeout(10, TimeUnit.SECONDS)
     .readTimeout(10, TimeUnit.SECONDS)
     .addInterceptor(MediaRedirects())
