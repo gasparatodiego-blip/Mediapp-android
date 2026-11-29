@@ -1,0 +1,36 @@
+# Architettura e piano MVP — da pagina web a player
+
+Revisione della Fase 0 dell’[Issue #1](https://github.com/gasparatodiego-blip/Mediapp-android/issues/1). L’utente incolla un URL HTTPS, l’app cerca un video riproducibile e apre il player integrato. Quando rileva più sorgenti distinte, l’utente può selezionarne una. Jellyfin è una fonte personale facoltativa in una fase successiva. Il confronto delle librerie e i limiti di compatibilità sono in [research.md](research.md).
+
+## Stack e componenti
+
+- **UI Android.** Kotlin, Compose Material 3 e ViewModel con StateFlow per inserimento URL, analisi annullabile, apertura facoltativa della pagina, scelta sorgente, player ed errori. Un modulo Gradle iniziale con package separati per analisi web, contesto di sessione e riproduzione. Il bootstrap fissa le versioni insieme al livello API minimo comune a WebKit, jsoup, OkHttp e Media3.
+- **Analisi statica.** OkHttp gestisce fetch e redirect verificati. jsoup analizza DOM e metadati. Le interfacce con il player trasportano un candidato con URL effettivo, tipo presunto, provenienza e riferimento opaco alla sessione. Gli header sensibili restano nel livello di rete.
+- **Analisi dinamica.** WebView di sistema in schermata visibile, con API AndroidX WebKit verificate a runtime. Il percorso si attiva quando l’HTML non basta o l’utente deve interagire, avviare il video o effettuare il login previsto dal sito.
+- **Player.** Media3 ExoPlayer è il candidato primario, con moduli progressivo, HLS, DASH e integrazione HTTP controllata. Impostare il MIME quando il tipo è verificato ma l’URL è privo di estensione. Il player gestisce buffer, seek se il contenuto lo permette, ciclo di vita e rilascio risorse. [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
+
+## Flusso di risoluzione
+
+1. Validare URL HTTPS, host e porta, rifiutare credenziali incorporate e schemi locali o applicativi. Identificare file MP4, playlist HLS o manifest DASH tramite elementi HTML, tipo di risposta e, se serve, lettura parziale limitata. Una risposta HTML o una pagina di login non diventa una sorgente video solo per l’estensione del link.
+2. Per una pagina HTML leggere `video[src]`, `video source[src]` e metadati espliciti. Risolvere riferimenti relativi usando URL finale e base del documento. Esaminare embed con profondità e numero limitati, a partire dagli iframe same-origin. Per frame cross-origin usare la navigazione originale in WebView rispettando permessi e politiche del sito. Applicare limiti anche a dimensione HTML, redirect, richieste e tempo complessivo.
+3. Nella WebView leggere soltanto i riferimenti video accessibili nel DOM, incluso `currentSrc`, e valutare segnali delle richieste normalmente eseguite dalla pagina. L’utente può premere Play nell’embed originale. Candidare soltanto risorse MP4/HLS/DASH identificate in modo positivo, evitando duplicati, singoli segmenti e trailer dedotti per euristica. Non usare bridge JavaScript nativi su pagine arbitrarie. Bloccare accesso a file locali, contenuti misti e permessi non necessari, mantenere TLS e restrizioni del browser.
+4. Aprire il player con il candidato confermato. Per manifest e segmenti ricalcolare la policy di accesso a ogni richiesta e a ogni hop. Rifiutare passaggi HTTPS → HTTP, URL o destinazioni di rete non ammesse, manifest o flussi con DRM rilevato e challenge di accesso. Per un link scaduto, la UI può proporre di riaprire la pagina e rilevare di nuovo la sorgente. Restituire stati distinti per nessun video, accesso richiesto o negato, sorgente scaduta, protezione non supportata, formato incompatibile ed errore rete.
+
+## Redirect, cookie e accesso
+
+- Il fetch statico parte senza sessione WebView e usa solo i cookie della propria risoluzione. WebView gestisce il login ordinario e la sessione del sito. L’app non acquisisce password, intercetta token di autenticazione o importa profili di browser esterni. La semplice individuazione di una risorsa non concede accesso.
+- Nello spike, trasferire soltanto il contesto necessario per una destinazione che il sito consente di riprodurre: cookie applicabili alla specifica URL e al contesto di navigazione, ed eventuali header legittimi con destinazione vincolata. Niente header Cookie o Authorization globali. Un cambio di origin perde gli header sensibili dell’origin precedente. Per una CDN applicare solo il proprio contesto autorizzato, confermato dal flusso originale. Se SameSite, partizionamento o altri vincoli non sono preservabili con le API pubbliche, terminare il passaggio al player e spiegare il limite.
+- Testare controlli su hop e richieste di risorse anche per risoluzione DNS verso destinazioni loopback, link-local e private. Per il fetch nativo validare le destinazioni effettive delle connessioni per prevenire risoluzioni incoerenti. Nello spike verificare i limiti equivalenti del provider WebView. Dove non sono applicabili, limitare la modalità dinamica alle origini autorizzate verificabili. I server di fixture usano una configurazione riservata ai test.
+- Tenere candidati con URL firmati e contesto nativo in memoria per il tempo necessario. URL completi, cookie e segreti sono esclusi da telemetria, log, cronologia del player e backup. Prevedere una funzione per cancellare i dati della sessione WebView e interrompere risoluzioni o riproduzioni associate. Login scaduto, paywall, divieti di embed e DRM restano soggetti alle regole del sito.
+
+## Backlog e accettazione
+
+| Ordine | Consegna | Verifica |
+| --- | --- | --- |
+| 1 | Bootstrap Compose e CI | Toolchain riproducibile, lint, test JVM e APK debug in GitHub Actions. Fixture HTTPS controllate con media autorizzati. |
+| 2 | URL e risoluzione statica | Incollare link diretti e pagine `video/source`, inclusi URL relativi, redirect e URL senza estensione. Rilevare il tipo e mostrare una scelta per più sorgenti. Verificare limiti, annullamento, URL non ammessi e assenza di video. |
+| 3 | Riproduzione Media3 | Riprodurre MP4 H.264/AAC, HLS e DASH senza DRM a partire da pagine fixture. Verificare primo frame, avanzamento e seek su VOD, anche per CDN di prova e manifest con riferimenti relativi. |
+| 4 | Embed e sorgenti JavaScript | Provare iframe same-origin e un embed cross-origin consentito, più una pagina che carica un media dopo un gesto. Verificare rilevamento e passaggio a Media3 per fixture con URL HTTPS osservabile. Prevedere errori comprensibili per embed vietato, `blob:` senza sorgente trasferibile e WebView non compatibile. |
+| 5 | Sessioni autorizzate e collaudo | Fixture con login WebView e cookie first-party, scadenza, redirect cross-origin, manifest e segmenti. Verificare riproduzione autorizzata e assenza di invio di cookie a origin estranee. Verificare 401/403, TLS non valido, DRM e mancata conservazione della sessione nativa a fine flusso. |
+
+Il collaudo end-to-end parte da una pagina incollata e termina con un video visibile nel player, per ciascuno dei tre formati e per almeno una fixture dinamica autorizzata. Eseguire test di parsers e policy HTTP su JVM e test Compose, WebView e Media3 su emulatore e almeno un telefono, registrando versione Android e provider WebView. La Fase 0 verifica documentazione e fonti. I risultati di compatibilità, l’APK e i test funzionali appartengono al bootstrap e all’implementazione.
