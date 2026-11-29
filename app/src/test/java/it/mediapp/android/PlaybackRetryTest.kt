@@ -34,6 +34,14 @@ class PlaybackRetryTest {
         assertEquals(1_000L, httpDelay(503))
     }
 
+    @Test fun respectsRetryAfterOnOtherTransientResponses() {
+        for (status in listOf(408, 500, 502, 504)) {
+            assertEquals(4_000L, httpDelay(status, "4"))
+            assertEquals(1_000L, httpDelay(status))
+            assertNull(httpDelay(status, "6"))
+        }
+    }
+
     @Test fun refusesUnusableRetryAfterAndTerminalStatuses() {
         assertNull(httpDelay(429))
         assertNull(httpDelay(429, "6"))

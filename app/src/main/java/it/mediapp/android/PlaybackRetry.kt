@@ -54,11 +54,10 @@ internal fun httpPlaybackRetryDelayMs(
     defaultDelayMs: Long,
     now: Instant,
 ): Long? {
-    if (status in setOf(408, 500, 502, 504)) return defaultDelayMs
-    if (status != 429 && status != 503) return null
+    if (status !in setOf(408, 429, 500, 502, 503, 504)) return null
 
     val retryAfter = headers.filterKeys { it.equals("Retry-After", ignoreCase = true) }
-    if (retryAfter.isEmpty()) return defaultDelayMs.takeIf { status == 503 }
+    if (retryAfter.isEmpty()) return defaultDelayMs.takeIf { status != 429 }
     val value = retryAfter.values.flatten().singleOrNull()?.trim() ?: return null
     if (value.isEmpty()) return null
     val serverDelayMs = if (value.all { it in '0'..'9' }) {
