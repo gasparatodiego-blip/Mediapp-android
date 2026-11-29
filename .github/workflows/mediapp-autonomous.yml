@@ -1,4 +1,4 @@
-name: Mediapp autonomous development (opt-in)
+name: Mediapp autonomous development (ChatGPT login, opt-in)
 on:
   schedule:
     - cron: '*/30 * * * *'
@@ -7,7 +7,6 @@ permissions:
   contents: write
   pull-requests: write
   issues: read
-  actions: read
 concurrency:
   group: mediapp-autonomous-development
   cancel-in-progress: false
@@ -17,16 +16,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       GH_TOKEN: ${{ github.token }}
+      CODEX_AUTH_JSON_B64: ${{ secrets.CODEX_AUTH_JSON_B64 }}
+      CODEX_HOME: ${{ runner.temp }}/mediapp-codex-home
     steps:
-      - name: Require explicit opt-in and official API credential
+      - name: Require explicit ChatGPT login authorization
         shell: bash
         run: |
-          if [[ -z "${OPENAI_API_KEY:-}" ]]; then
-            echo "::error::No OPENAI_API_KEY. This workflow cannot start Codex. ChatGPT subscription credentials are not interchangeable with an API key."
+          set -euo pipefail
+          if [[ -z "${CODEX_AUTH_JSON_B64:-}" ]]; then
+            echo "::error::No approved Codex ChatGPT login credentials are configured. Not running an agent."
             exit 1
           fi
+          mkdir -p "$CODEX_HOME"
+          chmod 700 "$CODEX_HOME"
+          printf '%s' "$CODEX_AUTH_JSON_B64" | base64 -d > "$CODEX_HOME/auth.json"
+          chmod 600 "$CODEX_HOME/auth.json"
+          unset CODEX_AUTH_JSON_B64
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
@@ -35,26 +41,30 @@ jobs:
           git config user.name "mediapp-automation[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Create isolated work branch
-        run: |
-          git checkout -b "automation/cycle-${GITHUB_RUN_ID}"
+        run: git checkout -b "automation/cycle-${GITHUB_RUN_ID}"
       - name: Install Codex CLI
         run: npm install -g @openai/codex
+      - name: Check authenticated CLI session
+        run: codex login status
       - name: Execute one bounded coding cycle
         shell: bash
         run: |
           codex exec --full-auto -C . -o "$RUNNER_TEMP/codex-last-message.txt" \
-            "You are working on Mediapp Android. Read AGENTS.md if present, README.md and relevant project tests. Work on exactly one small high-priority, verifiable improvement toward authorized external media playback. Do not bypass DRM, access controls or paywalls. Do not modify authentication, billing, CI workflow files or GitHub permissions. Do not use external paid services. Prefer code and tests over documentation. Run available relevant local tests; if they fail, fix or revert your changes. Keep changes focused. Do not merge PRs or publish releases. Record remaining work in your final summary."
-      - name: Create pull request only if changes exist
+            "Work on Mediapp Android. Read AGENTS.md, README and tests. Implement one small high-priority verifiable change for lawful user-supplied media sources. Never bypass DRM, paywalls or access controls. Do not change workflows, billing, credentials or permissions. Run relevant tests. Do not merge PRs or publish releases. Summarize remaining work."
+      - name: Create draft PR for changes
         shell: bash
         run: |
           if [[ -z "$(git status --porcelain)" ]]; then
-            echo "No changes produced; no PR created."
+            echo "No changes produced."
             exit 0
           fi
           git add -A
-          git commit -m "Mediapp: autonomous bounded development cycle"
+          git commit -m "Mediapp: bounded autonomous development cycle"
           git push -u origin "automation/cycle-${GITHUB_RUN_ID}"
           gh pr create --base main --head "automation/cycle-${GITHUB_RUN_ID}" \
             --title "Mediapp autonomous cycle #${GITHUB_RUN_ID}" \
-            --body "Automated Codex proposal. Review and CI required before merging. This workflow does not merge code automatically." \
-            --draft
+            --body "Unreviewed automated change. Review and CI required before merging." --draft
+      - name: Remove temporary authentication file
+        if: always()
+        shell: bash
+        run: rm -rf "$CODEX_HOME"
