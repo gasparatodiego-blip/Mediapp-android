@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 
 internal enum class LinkError {
     Invalid, Blocked, Unsupported, AccessDenied, Network, Playback
@@ -15,14 +16,21 @@ internal enum class LinkError {
 internal class LinkState(
     val input: String = "",
     val analyzing: Boolean = false,
-    val video: MediaResolution.Mp4? = null,
+    val video: MediaResolution.Video? = null,
     val error: LinkError? = null,
+    val candidates: List<HttpUrl> = emptyList(),
+    val title: String? = null,
+    val hasEmbeddedContent: Boolean = false,
 )
 
-internal class LinkViewModel(private val resolver: MediaResolver) : ViewModel() {
+internal class LinkViewModel(
+    private val resolver: MediaResolver,
+    private val directResolver: MediaResolver = resolver,
+) : ViewModel() {
     private val mutableState = MutableStateFlow(LinkState())
     val state = mutableState.asStateFlow()
     private var analysis: Job? = null
+    private var resume: Pair<HttpUrl, Long>? = null
 
     fun edit(input: String) {
         analysis?.cancel()
@@ -39,21 +47,69 @@ internal class LinkViewModel(private val resolver: MediaResolver) : ViewModel() 
         }
         mutableState.value = LinkState(input, analyzing = true)
         analysis = viewModelScope.launch {
-            mutableState.value = when (val result = resolver.resolve(url)) {
-                is MediaResolution.Mp4 -> LinkState(input, video = result)
-                MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
-                MediaResolution.Unsupported -> LinkState(input, error = LinkError.Unsupported)
-                MediaResolution.NetworkError -> LinkState(input, error = LinkError.Network)
-                MediaResolution.Blocked -> LinkState(input, error = LinkError.Blocked)
+            val result = resolver.resolve(url)
+            val discovery = result as? MediaResolution.Candidates
+            val singleSource = discovery?.urls?.singleOrNull()
+            mutableState.value = if (singleSource == null) {
+                result.toState(input)
+            } else {
+                directResolver.resolve(singleSource).toState(input, discovery?.title)
             }
         }
     }
 
+    fun selectCandidate(url: HttpUrl) {
+        val state = mutableState.value
+        if (state.analyzing || url !in state.candidates) return
+
+        mutableState.value = LinkState(state.input, analyzing = true, title = state.title)
+        analysis = viewModelScope.launch {
+            val result = directResolver.resolve(url).toState(state.input, state.title)
+            mutableState.value = if (result.error == null) {
+                result
+            } else {
+                LinkState(state.input, error = result.error, candidates = state.candidates, title = state.title)
+            }
+        }
+    }
+
+    fun acceptWebCandidates(urls: List<HttpUrl>) {
+        val state = mutableState.value
+        if (state.analyzing) return
+        val candidates = urls.asSequence().filter(MediaUrlPolicy::allows).distinct().take(10).toList()
+        if (candidates.isNotEmpty()) {
+            mutableState.value = LinkState(state.input, candidates = candidates, title = state.title)
+        }
+    }
+
+    fun resumePosition(video: MediaResolution.Video): Long =
+        resume?.takeIf { it.first == video.url }?.second ?: 0L
+
+    fun savePosition(video: MediaResolution.Video, positionMs: Long, durationMs: Long) {
+        val position = positionMs.takeIf { durationMs > 0 && it >= 5_000 && it < durationMs - 5_000 } ?: 0L
+        resume = video.url to position
+    }
+
     fun cancel() = edit(mutableState.value.input)
 
-    fun playbackFailed(video: MediaResolution.Mp4) {
+    fun playbackFailed(video: MediaResolution.Video) {
         mutableState.update { state ->
             if (state.video === video) LinkState(state.input, error = LinkError.Playback) else state
         }
+    }
+
+    private fun MediaResolution.toState(input: String, title: String? = null): LinkState = when (this) {
+        is MediaResolution.Video -> LinkState(input, video = this, title = title)
+        is MediaResolution.Candidates -> LinkState(input, candidates = urls, title = this.title)
+        is MediaResolution.Page -> LinkState(
+            input,
+            error = LinkError.Unsupported.takeUnless { hasEmbeddedContent },
+            title = this.title,
+            hasEmbeddedContent = hasEmbeddedContent,
+        )
+        MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
+        MediaResolution.Unsupported -> LinkState(input, error = LinkError.Unsupported)
+        MediaResolution.NetworkError -> LinkState(input, error = LinkError.Network)
+        MediaResolution.Blocked -> LinkState(input, error = LinkError.Blocked)
     }
 }

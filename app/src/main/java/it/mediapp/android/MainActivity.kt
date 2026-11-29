@@ -18,8 +18,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,7 +31,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -44,15 +49,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Tracks
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -62,7 +66,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val factory = viewModelFactory { initializer { LinkViewModel(DirectMp4Resolver(client)) } }
+        val factory = viewModelFactory {
+            initializer {
+                val direct = DirectMediaResolver(client)
+                LinkViewModel(HtmlMediaResolver(client, direct), direct)
+            }
+        }
         val model = ViewModelProvider(this, factory)[LinkViewModel::class.java]
         setContent {
             MaterialTheme(
@@ -83,7 +92,23 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpClient) {
     val focusManager = LocalFocusManager.current
+    var browserPage by remember { mutableStateOf<HttpUrl?>(null) }
     Scaffold { insets ->
+        val page = browserPage
+        if (page != null) {
+            WebSessionScreen(
+                pageUrl = page,
+                onDismiss = { browserPage = null },
+                onCandidates = { candidates ->
+                    if (candidates.isNotEmpty()) {
+                        model.acceptWebCandidates(candidates)
+                        browserPage = null
+                    }
+                },
+                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(),
+            )
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -114,14 +139,44 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
                     focusManager.clearFocus()
                     model.analyze()
                 }) {
-                    Text(stringResource(R.string.analyze))
+                    Text(stringResource(
+                        if (state.error == LinkError.Playback) R.string.retry_playback else R.string.analyze,
+                    ))
                 }
             }
+            val pageUrl = MediaUrlPolicy.parse(state.input)
+            if (!state.analyzing && state.video == null && pageUrl != null) {
+                OutlinedButton(onClick = {
+                    focusManager.clearFocus()
+                    browserPage = pageUrl
+                }) {
+                    Text(stringResource(R.string.open_web_session))
+                }
+            }
+            state.title?.let { title -> Text(title, style = MaterialTheme.typography.titleLarge) }
+            if (state.hasEmbeddedContent) Text(stringResource(R.string.detected_embed))
             state.error?.let { error ->
                 Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
             }
+            if (!state.analyzing && state.candidates.isNotEmpty()) {
+                Text(stringResource(R.string.choose_source), style = MaterialTheme.typography.titleMedium)
+                state.candidates.forEachIndexed { index, candidate ->
+                    OutlinedButton(
+                        onClick = { model.selectCandidate(candidate) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.source_option, index + 1, candidate.host))
+                    }
+                }
+            }
             state.video?.let { video ->
-                VideoPlayer(video, client) { model.playbackFailed(video) }
+                VideoPlayer(
+                    video = video,
+                    client = client,
+                    initialPositionMs = model.resumePosition(video),
+                    onPosition = { position, duration -> model.savePosition(video, position, duration) },
+                    onError = { model.playbackFailed(video) },
+                )
                 TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
             }
         }
@@ -130,23 +185,43 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(video: MediaResolution.Mp4, client: OkHttpClient, onError: () -> Unit) {
+private fun VideoPlayer(
+    video: MediaResolution.Video,
+    client: OkHttpClient,
+    initialPositionMs: Long,
+    onPosition: (Long, Long) -> Unit,
+    onError: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(video, client) {
         ExoPlayer.Builder(context).build().apply {
-            val item = MediaItem.Builder().setUri(video.url.toString()).setMimeType(MimeTypes.VIDEO_MP4).build()
-            val dataSource = OkHttpDataSource.Factory(client)
-            setMediaSource(ProgressiveMediaSource.Factory(dataSource).createMediaSource(item))
+            setMediaSource(createMediaSource(video, client))
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+            if (initialPositionMs > 0) seekTo(initialPositionMs)
         }
     }
+    var qualityLevels by remember(player) { mutableStateOf(emptyList<Int>()) }
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = onError()
+
+            override fun onTracksChanged(tracks: Tracks) {
+                qualityLevels = tracks.groups.asSequence()
+                    .filter { it.type == C.TRACK_TYPE_VIDEO }
+                    .flatMap { group ->
+                        (0 until group.length).asSequence()
+                            .filter { group.isTrackSupported(it) }
+                            .map { group.getTrackFormat(it).height }
+                    }
+                    .filter { it > 0 }.distinct().sorted().toList()
+            }
         }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                onPosition(player.currentPosition, player.duration)
+                player.pause()
+            }
         }
         lifecycle.addObserver(observer)
         player.addListener(listener)
@@ -155,6 +230,7 @@ private fun VideoPlayer(video: MediaResolution.Mp4, client: OkHttpClient, onErro
         onDispose {
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
+            onPosition(player.currentPosition, player.duration)
             player.release()
         }
     }
@@ -167,12 +243,46 @@ private fun VideoPlayer(video: MediaResolution.Mp4, client: OkHttpClient, onErro
                     setEnableComposeSurfaceSyncWorkaround(true)
                 }
                 this.player = player
+                setShowSubtitleButton(true)
+                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 contentDescription = viewContext.getString(R.string.player_description)
             }
         },
         update = { it.player = player },
         onRelease = { it.player = null },
     )
+    if (qualityLevels.size > 1) QualityPicker(player, qualityLevels)
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun QualityPicker(player: Player, levels: List<Int>) {
+    var expanded by remember(player) { mutableStateOf(false) }
+    var maximum by remember(player) { mutableStateOf(Int.MAX_VALUE) }
+    val choose = { height: Int ->
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, height)
+            .build()
+        maximum = height
+        expanded = false
+    }
+    androidx.compose.foundation.layout.Box {
+        TextButton(onClick = { expanded = true }) {
+            Text(stringResource(
+                R.string.quality_picker,
+                if (maximum == Int.MAX_VALUE) stringResource(R.string.quality_auto)
+                else stringResource(R.string.quality_max, maximum),
+            ))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.quality_auto)) },
+                onClick = { choose(Int.MAX_VALUE) })
+            levels.forEach { height ->
+                DropdownMenuItem(text = { Text(stringResource(R.string.quality_max, height)) },
+                    onClick = { choose(height) })
+            }
+        }
+    }
 }
 
 private val LinkError.messageId: Int
