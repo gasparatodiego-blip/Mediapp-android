@@ -82,14 +82,12 @@ internal fun extractVideoUrls(html: String, pageUrl: HttpUrl): List<HttpUrl> =
     extractVideoUrls(Jsoup.parse(html, pageUrl.toString()), pageUrl)
 
 private fun extractVideoUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl> {
-    val baseHref = document.selectFirst("base[href]")?.attr("href")?.trim()
+    val baseHref = document.select("base[href]").firstOrNull { it.closest("template") == null }
+        ?.attr("href")?.trim()
     val baseUrl = if (baseHref.isNullOrEmpty()) pageUrl else MediaUrlPolicy.redirect(pageUrl, baseHref)
 
-    return document.select("video[src], video > source[src]").asSequence()
-        .filter {
-            val type = it.attr("type").substringBefore(';').trim().lowercase()
-            type.isEmpty() || type in MP4_COMPATIBLE_TYPES
-        }
+    val declaredSources = document.select("video[src], video > source[src]").asSequence()
+        .filter { it.closest("template") == null && isPlausibleMp4Type(it.attr("type")) }
         .map { it.attr("src").trim() }
         .filter { it.isNotEmpty() }
         .mapNotNull { src ->
@@ -98,4 +96,22 @@ private fun extractVideoUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl
         .distinct()
         .take(MAX_CANDIDATES)
         .toList()
+    return declaredSources.ifEmpty { extractSecureOpenGraphVideo(document) }
+}
+
+private fun extractSecureOpenGraphVideo(document: Document): List<HttpUrl> {
+    val tags = document.head().children().filter { it.normalName() == "meta" }
+    val videoRoots = tags.count { it.attr("property") == "og:video" || it.attr("property") == "og:video:url" }
+    if (videoRoots > 1) return emptyList()
+
+    val secureUrl = tags.singleOrNull { it.attr("property") == "og:video:secure_url" } ?: return emptyList()
+    val types = tags.filter { it.attr("property") == "og:video:type" }
+    if (types.size > 1 || types.any { !isPlausibleMp4Type(it.attr("content")) }) return emptyList()
+
+    return listOfNotNull(MediaUrlPolicy.parse(secureUrl.attr("content")))
+}
+
+private fun isPlausibleMp4Type(value: String): Boolean {
+    val type = value.substringBefore(';').trim().lowercase()
+    return type.isEmpty() || type in MP4_COMPATIBLE_TYPES
 }

@@ -2,6 +2,7 @@ package it.mediapp.android
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HtmlMediaResolverTest {
@@ -53,5 +54,60 @@ class HtmlMediaResolverTest {
             listOf("https://media.example.com/watch/allowed.mp4".toHttpUrl()),
             extractVideoUrls(html, page),
         )
+    }
+
+    @Test fun ignoresVideoAndBaseDeclarationsInTemplates() {
+        val template = """
+            <template>
+                <base href="/wrong/">
+                <video src="prototype.mp4"><source src="prototype-alternate.mp4"></video>
+            </template>
+        """.trimIndent()
+
+        assertTrue(extractVideoUrls(template, page).isEmpty())
+        assertEquals(
+            listOf("https://media.example.com/watch/actual.mp4".toHttpUrl()),
+            extractVideoUrls("""$template<video src="actual.mp4"></video>""", page),
+        )
+    }
+
+    @Test fun acceptsOneSecureOpenGraphVideoAsFallback() {
+        val html = """
+            <head>
+                <meta property="og:video" content="http://media.example.net/trailer.mp4">
+                <meta property="og:video:secure_url" content="https://media.example.net/trailer.mp4?quality=high">
+                <meta property="og:video:type" content="video/mp4">
+            </head>
+        """.trimIndent()
+
+        assertEquals(
+            listOf("https://media.example.net/trailer.mp4?quality=high".toHttpUrl()),
+            extractVideoUrls(html, page),
+        )
+        assertEquals(
+            listOf("https://media.example.com/watch/actual.mp4".toHttpUrl()),
+            extractVideoUrls("""$html<body><video src="actual.mp4"></video></body>""", page),
+        )
+    }
+
+    @Test fun rejectsOpenGraphVideoThatFailsUrlOrFormatPolicy() {
+        listOf("http://media.example.net/clip.mp4", "https://127.0.0.1/clip.mp4", "clip.mp4").forEach { url ->
+            val html = """<head><meta property="og:video:secure_url" content="$url"></head>"""
+            assertTrue(extractVideoUrls(html, page).isEmpty())
+        }
+        val incompatible = """
+            <head>
+                <meta property="og:video:secure_url" content="https://media.example.net/clip">
+                <meta property="og:video:type" content="video/webm">
+            </head>
+        """.trimIndent()
+        assertTrue(extractVideoUrls(incompatible, page).isEmpty())
+    }
+
+    @Test fun rejectsAmbiguousOrInertOpenGraphVideo() {
+        val tag = """<meta property="og:video:secure_url" content="https://media.example.net/clip.mp4">"""
+        assertTrue(extractVideoUrls("<head>$tag$tag</head>", page).isEmpty())
+        assertTrue(extractVideoUrls("<head><template>$tag</template></head>", page).isEmpty())
+        assertTrue(extractVideoUrls("<body>$tag</body>", page).isEmpty())
     }
 }
