@@ -4,7 +4,7 @@ Mediapp riproduce video autorizzati da link HTTPS su Android. Il player Media3 s
 
 ## Uso
 
-1. Incolla il link al video o alla pagina e tocca **Analizza link**. Se vengono trovate più sorgenti, scegli quella da verificare e riprodurre.
+1. Incolla il link al video o alla pagina, oppure condividi un singolo URL HTTPS dal browser a Mediapp. Poi tocca **Analizza link**. Se vengono trovate più sorgenti, scegli quella da verificare e riprodurre.
 2. Se il video compare dopo un gesto o richiede una sessione del sito, usa **Apri pagina interattiva**. Avvia il video nella pagina, poi tocca **Cerca video nella pagina**. I candidati HTTPS passano nuovamente dalle verifiche native prima della riproduzione.
 3. Usa i controlli Media3 per avanzare, cambiare traccia o attivare i sottotitoli disponibili. Per sorgenti con più risoluzioni il menu imposta un limite di qualità. La ripresa dell’ultimo video rimane in memoria mentre l’app è in uso.
 

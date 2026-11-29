@@ -3,6 +3,11 @@ package it.mediapp.android
 import java.io.EOFException
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.time.Duration
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import javax.net.ssl.SSLException
 import androidx.media3.common.C
 import androidx.media3.common.ParserException
@@ -34,10 +39,43 @@ internal fun playbackRetryDelayMs(error: Throwable, errorCount: Int): Long? {
     if (causes.any { it is BlockedMediaRequest || it is ParserException || it is SSLException }) return null
     val response = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
     if (response != null) {
-        return delayMs.takeIf { response.responseCode in setOf(408, 500, 502, 503, 504) }
+        return httpPlaybackRetryDelayMs(response.responseCode, response.headerFields, delayMs, Instant.now())
     }
 
     return delayMs.takeIf {
         causes.any { it is SocketTimeoutException || it is SocketException || it is EOFException }
     }
 }
+
+/** Respect the server's minimum delay when it fits the playback retry budget. */
+internal fun httpPlaybackRetryDelayMs(
+    status: Int,
+    headers: Map<String, List<String>>,
+    defaultDelayMs: Long,
+    now: Instant,
+): Long? {
+    if (status in setOf(408, 500, 502, 504)) return defaultDelayMs
+    if (status != 429 && status != 503) return null
+
+    val retryAfter = headers.filterKeys { it.equals("Retry-After", ignoreCase = true) }
+    if (retryAfter.isEmpty()) return defaultDelayMs.takeIf { status == 503 }
+    val value = retryAfter.values.flatten().singleOrNull()?.trim() ?: return null
+    if (value.isEmpty()) return null
+    val serverDelayMs = if (value.all { it in '0'..'9' }) {
+        val seconds = value.toLongOrNull() ?: return null
+        if (seconds > MAX_RETRY_AFTER_MS / 1_000) return null
+        seconds * 1_000
+    } else {
+        val date = try {
+            ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+        } catch (_: DateTimeParseException) {
+            return null
+        }
+        val delay = Duration.between(now, date)
+        if (delay > Duration.ofMillis(MAX_RETRY_AFTER_MS)) return null
+        delay.toMillis().coerceAtLeast(0)
+    }
+    return maxOf(defaultDelayMs, serverDelayMs)
+}
+
+private const val MAX_RETRY_AFTER_MS = 5_000L

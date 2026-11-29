@@ -1,5 +1,6 @@
 package it.mediapp.android
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -32,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +62,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -66,17 +70,21 @@ import okhttp3.OkHttpClient
 @androidx.annotation.OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private val client by lazy(::mediaClient)
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+    private val model by lazy {
         val factory = viewModelFactory {
             initializer {
                 val direct = DirectMediaResolver(client)
                 LinkViewModel(HtmlMediaResolver(client, direct), direct)
             }
         }
-        val model = ViewModelProvider(this, factory)[LinkViewModel::class.java]
+        ViewModelProvider(this, factory)[LinkViewModel::class.java]
+    }
+    private var shareRevision by mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) applySharedLink(intent)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -85,10 +93,23 @@ class MainActivity : ComponentActivity() {
                     surface = Color(0xFF171F27),
                 ),
             ) {
-                val state by model.state.collectAsStateWithLifecycle()
-                LinkScreen(state, model, client)
+                key(shareRevision) {
+                    val state by model.state.collectAsStateWithLifecycle()
+                    LinkScreen(state, model, client)
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        applySharedLink(intent)
+    }
+
+    private fun applySharedLink(intent: Intent) {
+        val url = sharedUrlFromIntent(intent) ?: return
+        model.edit(url.toString())
+        shareRevision++
     }
 }
 
@@ -223,9 +244,31 @@ private fun VideoPlayer(
         }
     }
     var qualityLevels by remember(player) { mutableStateOf(emptyList<Int>()) }
+    var isPlaying by remember(player) { mutableStateOf(false) }
+    var isBuffering by remember(player) { mutableStateOf(false) }
+    var slowBuffering by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(player, isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        while (true) {
+            delay(2_000)
+            onPosition(player.currentPosition, player.duration)
+        }
+    }
+    LaunchedEffect(player, isBuffering) {
+        slowBuffering = false
+        if (isBuffering) {
+            delay(8_000)
+            slowBuffering = true
+        }
+    }
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) = onError(error)
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                isPlaying = player.isPlaying
+                isBuffering = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
+            }
 
             override fun onTracksChanged(tracks: Tracks) {
                 qualityLevels = tracks.groups.asSequence()
@@ -272,6 +315,7 @@ private fun VideoPlayer(
         update = { it.player = player },
         onRelease = { it.player = null },
     )
+    if (isBuffering && slowBuffering) Text(stringResource(R.string.slow_buffering))
     if (qualityLevels.size > 1) QualityPicker(player, qualityLevels)
 }
 

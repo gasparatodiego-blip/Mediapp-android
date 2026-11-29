@@ -3,6 +3,7 @@ package it.mediapp.android
 import java.io.EOFException
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.time.Instant
 import javax.net.ssl.SSLException
 import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
@@ -25,4 +26,30 @@ class PlaybackRetryTest {
         assertNull(playbackRetryDelayMs(ParserException.createForMalformedManifest(null, EOFException()), 1))
         assertNull(playbackRetryDelayMs(IOException(), 1))
     }
+
+    @Test fun honorsShortRetryAfterWithoutShorteningBackoff() {
+        assertEquals(4_000L, httpDelay(429, "4"))
+        assertEquals(3_000L, httpDelay(503, "Wed, 21 Oct 2015 07:28:03 GMT"))
+        assertEquals(1_000L, httpDelay(503, "0"))
+        assertEquals(1_000L, httpDelay(503))
+    }
+
+    @Test fun refusesUnusableRetryAfterAndTerminalStatuses() {
+        assertNull(httpDelay(429))
+        assertNull(httpDelay(429, "6"))
+        assertNull(httpDelay(503, "Wed, 21 Oct 2015 07:28:06 GMT"))
+        assertNull(httpDelay(503, "18446744073709551616"))
+        assertNull(httpDelay(503, "-1"))
+        assertNull(httpDelay(503, "1", "2"))
+        assertNull(httpDelay(403, "2"))
+        assertNull(httpDelay(404, "2"))
+    }
+
+    private fun httpDelay(status: Int, vararg values: String): Long? =
+        httpPlaybackRetryDelayMs(
+            status,
+            if (values.isEmpty()) emptyMap() else mapOf("retry-after" to values.toList()),
+            1_000L,
+            Instant.parse("2015-10-21T07:28:00Z"),
+        )
 }

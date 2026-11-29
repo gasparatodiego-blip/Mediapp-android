@@ -99,7 +99,8 @@ internal class LinkViewModel(
         resume?.takeIf { it.first == video.url }?.second ?: 0L
 
     fun savePosition(video: MediaResolution.Video, positionMs: Long, durationMs: Long) {
-        val position = positionMs.takeIf { durationMs > 0 && it >= 5_000 && it < durationMs - 5_000 } ?: 0L
+        if (durationMs <= 0) return
+        val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
         resume = video.url to position
     }
 
