@@ -1,0 +1,52 @@
+package it.mediapp.android
+
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+class PlaybackTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun rejectsInvalidLink() {
+        enterLink("http://example.com/video.mp4")
+        compose.onNodeWithText(label(R.string.error_invalid)).assertExists()
+    }
+
+    @Test fun playsAnAuthorizedHttpsMp4() {
+        enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
+        compose.waitUntil(timeoutMillis = 60_000) {
+            compose.runOnUiThread {
+                val player = findPlayer(compose.activity.window.decorView)?.player
+                player != null && player.videoSize.width > 0 && player.currentPosition > 500
+            }
+        }
+    }
+
+    private fun label(id: Int): String = compose.activity.getString(id)
+
+    private fun enterLink(url: String) {
+        compose.onNodeWithText(label(R.string.video_url)).performTextInput(url)
+        compose.onNodeWithText(label(R.string.analyze)).performClick()
+    }
+
+    private fun findPlayer(view: View): PlayerView? {
+        if (view is PlayerView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findPlayer(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+}
