@@ -56,6 +56,44 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
         }
     }
 
+    function inspectSecureOpenGraph(doc) {
+        const head = doc.head;
+        if (!head || head.children.length > 200) return;
+        let roots = 0;
+        let secureUrl = null;
+        let type = null;
+        for (let i = 0; i < head.children.length; i++) {
+            const tag = head.children[i];
+            if (tag.localName !== 'meta') continue;
+
+            switch (tag.getAttribute('property')) {
+                case 'og:video':
+                case 'og:video:url':
+                    if (++roots > 1) return;
+                    break;
+                case 'og:video:secure_url':
+                    if (secureUrl !== null) return;
+                    secureUrl = (tag.getAttribute('content') || '').trim();
+                    break;
+                case 'og:video:type':
+                    if (type !== null) return;
+                    type = (tag.getAttribute('content') || '').split(';', 1)[0].trim().toLowerCase();
+                    break;
+            }
+        }
+        const supportedTypes = [
+            'video/mp4', 'application/mp4', 'application/octet-stream', 'binary/octet-stream',
+            'application/vnd.apple.mpegurl', 'application/x-mpegurl', 'audio/mpegurl', 'audio/x-mpegurl',
+            'application/dash+xml',
+        ];
+        if (type && !supportedTypes.includes(type)) return;
+        if (!secureUrl || !secureUrl.toLowerCase().startsWith('https://')) return;
+
+        const authority = secureUrl.slice(8).split(/[/?#]/, 1)[0];
+        if (!authority || /[@\s\\]/.test(authority)) return;
+        addUrl(secureUrl);
+    }
+
     function inspect(doc, depth) {
         if (!doc || !doc.location || doc.location.origin !== origin ||
             urls.length >= maxUrls || documentsInspected >= maxDocuments) return;
@@ -82,7 +120,10 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
         }
     }
 
-    if (document.location.protocol === 'https:') inspect(document, 0);
+    if (document.location.protocol === 'https:') {
+        inspect(document, 0);
+        if (urls.length === 0) inspectSecureOpenGraph(document);
+    }
     return urls;
 })()
 """

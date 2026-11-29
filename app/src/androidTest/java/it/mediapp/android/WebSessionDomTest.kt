@@ -92,6 +92,25 @@ class WebSessionDomTest {
         )
     }
 
+    @Test fun usesSecureVideoMetadataOnlyWhenTheDomHasNoCandidate() {
+        val head = """
+            <!doctype html>
+            <head>
+                <meta property="og:video:secure_url" content="https://stream.example.net/trailer.m3u8">
+                <meta property="og:video:type" content="application/vnd.apple.mpegurl">
+            </head>
+        """.trimIndent()
+
+        assertEquals(
+            listOf("https://stream.example.net/trailer.m3u8".toHttpUrl()),
+            sampleFixture(mapOf(page to head)),
+        )
+        assertEquals(
+            listOf("https://media.example.com/watch/actual.mp4".toHttpUrl()),
+            sampleFixture(mapOf(page to """$head<body><video preload="none" src="actual.mp4"></video></body>""")),
+        )
+    }
+
     @Test fun samplesAtMostTenDistinctDeclaredCandidatesInOrder() {
         val fixture = (1..12).joinToString(
             separator = "\n",

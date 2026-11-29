@@ -182,6 +182,17 @@ class LinkViewModelTest {
         assertEquals(listOf(chosen, chosen), probed)
     }
 
+    @Test fun aPlaybackFailureWithUnknownDurationDoesNotDiscardTheLastPosition() {
+        val source = "https://public.example/video.mp4".toHttpUrl()
+        val video = MediaResolution.Video(source, MediaFormat.MP4)
+        val model = LinkViewModel(resolving { video })
+        model.savePosition(video, 20_000, 90_000)
+        model.savePosition(video, 0, Long.MIN_VALUE)
+        assertEquals(20_000L, model.resumePosition(video))
+        model.savePosition(video, 90_000, 90_000)
+        assertEquals(0L, model.resumePosition(video))
+    }
+
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =
         object : MediaResolver {
             override suspend fun resolve(url: HttpUrl): MediaResolution = resolve.invoke(url)
