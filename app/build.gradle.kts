@@ -4,6 +4,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val privateDebugSigning = listOf(
+    "MEDIAPP_DEBUG_KEYSTORE",
+    "MEDIAPP_DEBUG_STORE_PASSWORD",
+    "MEDIAPP_DEBUG_KEY_ALIAS",
+    "MEDIAPP_DEBUG_KEY_PASSWORD",
+).associateWith { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
+
 android {
     namespace = "it.mediapp.android"
     compileSdk = 35
@@ -15,6 +22,23 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    if (privateDebugSigning.values.any { it != null }) {
+        val missing = privateDebugSigning.filterValues { it == null }.keys
+        check(missing.isEmpty()) { "Configurazione firma debug incompleta: ${missing.joinToString()}" }
+        val keyStore = file(requireNotNull(privateDebugSigning.getValue("MEDIAPP_DEBUG_KEYSTORE")))
+        check(keyStore.isFile) { "Il file indicato da MEDIAPP_DEBUG_KEYSTORE non è disponibile." }
+
+        val privateDebug = signingConfigs.create("privateDebug") {
+            storeFile = keyStore
+            storePassword = privateDebugSigning.getValue("MEDIAPP_DEBUG_STORE_PASSWORD")
+            keyAlias = privateDebugSigning.getValue("MEDIAPP_DEBUG_KEY_ALIAS")
+            keyPassword = privateDebugSigning.getValue("MEDIAPP_DEBUG_KEY_PASSWORD")
+        }
+        buildTypes.named("debug") {
+            signingConfig = privateDebug
+        }
     }
 
     buildFeatures {
