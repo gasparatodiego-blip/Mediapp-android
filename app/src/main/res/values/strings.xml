@@ -1,15 +1,17 @@
 <resources>
     <string name="app_name">Mediapp</string>
-    <string name="link_instruction">Incolla il link HTTPS diretto a un video MP4 che sei autorizzato a riprodurre.</string>
+    <string name="link_instruction">Incolla un link HTTPS a un file MP4 o a una pagina che contiene un video MP4 che sei autorizzato a riprodurre.</string>
     <string name="video_url">URL del video</string>
     <string name="analyze">Analizza link</string>
     <string name="analyzing">Verifica del video in corso</string>
     <string name="cancel">Annulla</string>
+    <string name="choose_source">Scegli una sorgente video</string>
+    <string name="source_option">Sorgente %1$d — %2$s</string>
     <string name="close_player">Chiudi player</string>
     <string name="player_description">Player video</string>
     <string name="error_invalid">Inserisci un URL HTTPS valido con un host pubblico e porta 443.</string>
     <string name="error_blocked">Il link o un reindirizzamento punta a una destinazione non consentita.</string>
-    <string name="error_unsupported">Il link non restituisce un video MP4 diretto compatibile.</string>
+    <string name="error_unsupported">Nel file o nella pagina non è stato trovato un video MP4 compatibile.</string>
     <string name="error_access">Il server richiede accesso o ha negato la richiesta. Usa un link autorizzato.</string>
     <string name="error_network">Impossibile contattare il server. Controlla la connessione e riprova.</string>
     <string name="error_playback">Riproduzione non riuscita. Verifica che il video sia disponibile e compatibile.</string>

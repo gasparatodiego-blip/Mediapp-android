@@ -25,6 +25,18 @@ class PlaybackTest {
 
     @Test fun playsAnAuthorizedHttpsMp4() {
         enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
+        assertVideoPlays()
+    }
+
+    @Test fun playsAnMp4FromAnAuthorizedHtmlPage() {
+        enterLink(
+            "https://mdn.github.io/learning-area/html/multimedia-and-embedding/" +
+                "video-and-audio-content/multiple-video-formats.html",
+        )
+        assertVideoPlays()
+    }
+
+    private fun assertVideoPlays() {
         compose.waitUntil(timeoutMillis = 60_000) {
             compose.runOnUiThread {
                 val player = findPlayer(compose.activity.window.decorView)?.player
