@@ -1,0 +1,35 @@
+name: Codex runner readiness (no paid API)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check writable workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mediapp-codex"
+          echo ok > "$RUNNER_TEMP/mediapp-codex/write-check"
+          test "$(cat "$RUNNER_TEMP/mediapp-codex/write-check")" = ok
+          echo "Writable runner: YES"
+      - name: Check Codex CLI availability (no install, no API call)
+        shell: bash
+        run: |
+          if command -v codex >/dev/null 2>&1; then
+            echo "Codex CLI: PRESENT"
+            codex --version
+          else
+            echo "Codex CLI: ABSENT — this workflow cannot start a Codex development session."
+          fi
+      - name: Explain authentication boundary
+        shell: bash
+        run: |
+          echo "No Codex Cloud authentication request is made."
+          echo "A GitHub token does not authenticate to Codex Cloud."
+          echo "HTTP 401 must be resolved through an officially supported Codex authentication method."
+          echo "No credential is requested, logged, or stored by this diagnostic."
+          echo "No new Codex session has been started by this workflow."
