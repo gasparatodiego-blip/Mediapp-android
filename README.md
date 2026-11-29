@@ -15,6 +15,22 @@ Il [piano tecnico](docs/architecture.md) e la [ricerca](docs/research.md) descri
 
 Jellyfin come fonte personale facoltativa. NAS, Plex, Emby, Telegram privato autorizzato, TorBox, account, pubblicità e referral dopo valutazione tecnica, privacy, licenze e regole degli store.
 
-## Stato
+## Fase 1
 
-Fase 0 di ricerca e progettazione. L’app Android è da implementare e collaudare.
+L’app accetta URL diretti a MP4 autorizzati su HTTPS, porta 443 e host pubblico. Incolla il link, seleziona **Analizza link** e attendi il player. Puoi annullare la verifica mentre è in corso. Per il collaudo usa la [fixture MP4 CC0 di MDN](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4).
+
+La copertura della Fase 1 è limitata ai file MP4 diretti. Pagine HTML, player incorporati, WebView, HLS, DASH e autenticazione del sito sono attività successive. L’app tiene i link e le eventuali query firmate in memoria e non li inserisce nei log dell’app.
+
+## Build e test
+
+Servono JDK 17 e Android SDK Platform 35 con Build Tools 35.0.0. Imposta `ANDROID_HOME` o usa Android Studio per configurare l’SDK locale. Il wrapper fissa Gradle 8.11.1. Le versioni delle dipendenze sono in `gradle/libs.versions.toml`.
+
+```sh
+./gradlew lintDebug testDebugUnitTest assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew connectedDebugAndroidTest
+```
+
+I test strumentali richiedono un emulatore o telefono Android con accesso HTTPS alla fixture MDN. Il workflow **Android debug** pubblica l’APK come artifact `mediapp-debug` nella pagina della relativa esecuzione. L’APK debug è firmato per installazione di prova e richiede Android 8.0 o successivo.
+
+AndroidX, OkHttp, Kotlin e kotlinx.coroutines usano Apache 2.0. Il player usa AndroidX Media3.
