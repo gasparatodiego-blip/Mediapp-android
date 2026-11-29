@@ -19,7 +19,11 @@ Jellyfin come fonte personale facoltativa. NAS, Plex, Emby, Telegram privato aut
 
 L’app accetta URL diretti a MP4 autorizzati su HTTPS, porta 443 e host pubblico. Incolla il link, seleziona **Analizza link** e attendi il player. Puoi annullare la verifica mentre è in corso. Per il collaudo usa la [fixture MP4 CC0 di MDN](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4).
 
-La copertura della Fase 1 è limitata ai file MP4 diretti. Pagine HTML, player incorporati, WebView, HLS, DASH e autenticazione del sito sono attività successive. L’app tiene i link e le eventuali query firmate in memoria e non li inserisce nei log dell’app.
+La copertura della Fase 1 è limitata ai file MP4 diretti. Embed, WebView, HLS, DASH e autenticazione del sito sono incrementi successivi. L’app tiene i link e le eventuali query firmate in memoria e non li inserisce nei log dell’app.
+
+## Rilevamento da pagine HTML
+
+Mediapp può anche leggere sorgenti MP4 dichiarate in elementi HTML `video` e `source` di pagine HTTPS autorizzate. Apre la sorgente unica dopo averla verificata. Se trova più candidati, mostra un elenco con il relativo host. Per provare il percorso usa un [esempio HTML di MDN](https://mdn.github.io/learning-area/html/multimedia-and-embedding/video-and-audio-content/multiple-video-formats.html) dal repository [MDN Learning Area, licenza CC0](https://github.com/mdn/learning-area/blob/main/LICENSE). La pagina di prova dichiara due formati, di cui un MP4.
 
 ## Build e test
 
@@ -31,6 +35,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew connectedDebugAndroidTest
 ```
 
-I test strumentali richiedono un emulatore o telefono Android con accesso HTTPS alla fixture MDN. Il workflow **Android debug** pubblica l’APK come artifact `mediapp-debug` nella pagina della relativa esecuzione. L’APK debug è firmato per installazione di prova e richiede Android 8.0 o successivo.
+I test strumentali richiedono un emulatore o telefono Android con accesso HTTPS alle fixture MDN. Il workflow **Android debug** pubblica l’APK come artifact `mediapp-debug` nella pagina della relativa esecuzione. L’APK debug è firmato per installazione di prova e richiede Android 8.0 o successivo.
 
 AndroidX, OkHttp, Kotlin e kotlinx.coroutines usano Apache 2.0. Il player usa AndroidX Media3.

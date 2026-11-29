@@ -22,6 +22,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -41,6 +42,8 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.okhttp)
     implementation(libs.okhttp)
+    implementation(libs.jsoup)
+    coreLibraryDesugaring(libs.desugar.jdk)
     implementation(libs.coroutines)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
