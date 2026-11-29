@@ -1,71 +1,55 @@
-name: Mediapp autonomous development (ChatGPT login, opt-in)
+name: Mediapp Codex subscription probe
 on:
-  schedule:
-    - cron: '*/30 * * * *'
+  pull_request:
+    paths:
+      - .github/workflows/mediapp-autonomous.yml
+      - scripts/check-codex-subscription.sh
+      - scripts/test-codex-subscription.sh
+      - docs/AUTONOMOUS_DEVELOPMENT.md
   workflow_dispatch:
+
 permissions:
-  contents: write
-  pull-requests: write
-  issues: read
+  contents: read
+
 concurrency:
-  group: mediapp-autonomous-development
+  group: mediapp-codex-subscription
   cancel-in-progress: false
+
 jobs:
-  develop:
-    if: vars.MEDIAPP_AUTONOMOUS_ENABLED == 'true'
+  validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      GH_TOKEN: ${{ github.token }}
-      CODEX_HOME: ${{ runner.temp }}/mediapp-codex-home
+    timeout-minutes: 5
     steps:
-      - name: Require explicit ChatGPT login authorization
-        env:
-          CODEX_AUTH_JSON_B64: ${{ secrets.CODEX_AUTH_JSON_B64 }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "${CODEX_AUTH_JSON_B64:-}" ]]; then
-            echo "::error::No approved Codex ChatGPT login credentials are configured. Not running an agent."
-            exit 1
-          fi
-          mkdir -p "$CODEX_HOME"
-          chmod 700 "$CODEX_HOME"
-          printf '%s' "$CODEX_AUTH_JSON_B64" | base64 -d > "$CODEX_HOME/auth.json"
-          chmod 600 "$CODEX_HOME/auth.json"
-          unset CODEX_AUTH_JSON_B64
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          persist-credentials: true
-      - name: Configure git identity
+          persist-credentials: false
+      - run: ./scripts/test-codex-subscription.sh
+
+  probe:
+    needs: validate
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      github.event.repository.private &&
+      vars.MEDIAPP_CODEX_SUBSCRIPTION_PROBE == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    environment: codex-subscription
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Stage the reviewed probe outside the checkout
         run: |
-          git config user.name "mediapp-automation[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      - name: Create isolated work branch
-        run: git checkout -b "automation/cycle-${GITHUB_RUN_ID}"
-      - name: Install Codex CLI
-        run: npm install -g @openai/codex
-      - name: Check authenticated CLI session
-        run: codex login status
-      - name: Execute one bounded coding cycle
-        shell: bash
+          install -m 700 scripts/check-codex-subscription.sh "$RUNNER_TEMP/check-codex-subscription.sh"
+      - name: Install pinned Codex CLI
+        working-directory: ${{ runner.temp }}
+        run: npm install --prefix "$RUNNER_TEMP/mediapp-cli" --no-audit --no-fund @openai/codex@0.172.0
+      - name: Test the workspace credential without repository writes
+        working-directory: ${{ runner.temp }}
+        env:
+          CODEX_ACCESS_TOKEN: ${{ secrets.CODEX_ACCESS_TOKEN }}
+          OPENAI_API_KEY: ''
+          CODEX_API_KEY: ''
         run: |
-          codex exec --full-auto -C . -o "$RUNNER_TEMP/codex-last-message.txt" \
-            "Work on Mediapp Android. Read AGENTS.md, README and tests. Implement one small high-priority verifiable change for lawful user-supplied media sources. Never bypass DRM, paywalls or access controls. Do not change workflows, billing, credentials or permissions. Run relevant tests. Do not merge PRs or publish releases. Summarize remaining work."
-      - name: Create draft PR for changes
-        shell: bash
-        run: |
-          if [[ -z "$(git status --porcelain)" ]]; then
-            echo "No changes produced."
-            exit 0
-          fi
-          git add -A
-          git commit -m "Mediapp: bounded autonomous development cycle"
-          git push -u origin "automation/cycle-${GITHUB_RUN_ID}"
-          gh pr create --base main --head "automation/cycle-${GITHUB_RUN_ID}" \
-            --title "Mediapp autonomous cycle #${GITHUB_RUN_ID}" \
-            --body "Unreviewed automated change. Review and CI required before merging." --draft
-      - name: Remove temporary authentication file
-        if: always()
-        shell: bash
-        run: rm -rf "$CODEX_HOME"
+          "$RUNNER_TEMP/check-codex-subscription.sh" "$RUNNER_TEMP/mediapp-cli/node_modules/.bin/codex"
