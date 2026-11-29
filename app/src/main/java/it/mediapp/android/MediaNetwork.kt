@@ -33,9 +33,11 @@ internal object MediaUrlPolicy {
     }
 
     fun redirect(from: HttpUrl, location: String): HttpUrl? {
-        // Resolve it as a URI first so even explicitly empty user-info is rejected.
-        val target = runCatching { URI(from.toString()).resolve(URI(location)) }.getOrNull()
-        return target?.toString()?.let(::parse)
+        val reference = runCatching { URI(location) }.getOrNull() ?: return null
+        if (reference.isOpaque || reference.rawAuthority?.contains('@') == true ||
+            reference.rawFragment != null || reference.isAbsolute && reference.rawAuthority == null
+        ) return null
+        return from.resolve(location)?.takeIf(::allows)
     }
 
     private fun String.toInetLiteralOrNull(): InetAddress? =

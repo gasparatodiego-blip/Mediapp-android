@@ -35,6 +35,10 @@ class MediaUrlPolicyTest {
             "https://cdn.example.com/movie.mp4",
             MediaUrlPolicy.redirect(from, "//cdn.example.com/movie.mp4").toString(),
         )
+        assertEquals(
+            "https://video.example.com/a/index?new=2",
+            MediaUrlPolicy.redirect(from, "?new=2").toString(),
+        )
         listOf("http://video.example.com/movie.mp4", "//@cdn.example.com/movie.mp4",
             "//127.0.0.1/movie.mp4", "file:///movie.mp4").forEach {
             assertNull(it, MediaUrlPolicy.redirect(from, it))
