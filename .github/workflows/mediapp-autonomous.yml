@@ -17,10 +17,11 @@ jobs:
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
-      CODEX_AUTH_JSON_B64: ${{ secrets.CODEX_AUTH_JSON_B64 }}
       CODEX_HOME: ${{ runner.temp }}/mediapp-codex-home
     steps:
       - name: Require explicit ChatGPT login authorization
+        env:
+          CODEX_AUTH_JSON_B64: ${{ secrets.CODEX_AUTH_JSON_B64 }}
         shell: bash
         run: |
           set -euo pipefail
