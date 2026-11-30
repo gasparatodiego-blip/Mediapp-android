@@ -10,3 +10,7 @@ Build debug, lint, 43 test JVM, firma v2 e allineamento verificati. Il collaudo 
 ## Revisione con schermo intero
 
 L’APK `Mediapp-0.1.0-19e5dd1-debug.apk` include lo schermo intero della [PR #27](https://github.com/gasparatodiego-blip/Mediapp-android/pull/27). Build, lint e 43 test JVM superati. Il nuovo test strumentale è compilato. Il collaudo su dispositivo resta da eseguire.
+
+## Revisione per la demo video MDN
+
+L’APK `Mediapp-0.1.0-9cabc4b-debug.apk` include il rilevamento nei frame `srcdoc` della [PR #30](https://github.com/gasparatodiego-blip/Mediapp-android/pull/30). Lint, 45 test JVM, firma e allineamento verificati. L’APK strumentale è compilato. Per il collaudo Samsung inserisci l’URL della [demo video MDN](https://interactive-examples.mdn.mozilla.net/pages/tabbed/video.html), poi tocca **Analizza**, **Apri pagina interattiva** e **Cerca video nella pagina**. Seleziona la sorgente MP4 proposta.
