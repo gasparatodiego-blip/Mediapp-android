@@ -91,6 +91,7 @@ internal class LinkViewModel(
             candidates = state.candidates,
             title = state.title,
             playbackSource = result.playbackSource,
+            retryUrl = state.retryUrl?.takeIf { it == url && result.error == LinkError.Network },
         )
     }
 

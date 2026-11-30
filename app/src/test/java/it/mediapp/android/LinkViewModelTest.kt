@@ -206,7 +206,11 @@ class LinkViewModelTest {
         val probed = mutableListOf<HttpUrl>()
         val model = LinkViewModel(resolving { error("Unexpected page search") }, resolving {
             probed.add(it)
-            MediaResolution.Video(if (probed.size == 1) expired else refreshed, MediaFormat.DASH)
+            when (probed.size) {
+                1 -> MediaResolution.Video(expired, MediaFormat.DASH)
+                2 -> MediaResolution.NetworkError
+                else -> MediaResolution.Video(refreshed, MediaFormat.DASH)
+            }
         })
         model.edit("https://example.com/watch")
         model.acceptWebCandidates(listOf(first, chosen), "Titolo pagina")
@@ -218,7 +222,10 @@ class LinkViewModelTest {
         assertEquals(listOf(first, chosen), model.state.value.candidates)
         assertEquals(chosen, model.state.value.retryUrl)
         model.retryPlayback()
-        assertEquals(listOf(chosen, chosen), probed)
+        assertEquals(LinkError.Network, model.state.value.error)
+        assertEquals(chosen, model.state.value.retryUrl)
+        model.retryPlayback()
+        assertEquals(listOf(chosen, chosen, chosen), probed)
         val refreshedPlayback = model.state.value
         assertEquals(refreshed, refreshedPlayback.video?.url)
         assertEquals("Titolo pagina", refreshedPlayback.title)
@@ -227,7 +234,7 @@ class LinkViewModelTest {
         assertEquals(13_000L, model.resumePosition(refreshedPlayback))
         model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = false)
         model.retryPlayback()
-        assertEquals(listOf(chosen, chosen), probed)
+        assertEquals(listOf(chosen, chosen, chosen), probed)
     }
 
     @Test fun aPlaybackFailureWithUnknownDurationDoesNotDiscardTheLastPosition() {
