@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +30,39 @@ class PlaybackTest {
     @Test fun playsAnAuthorizedHttpsMp4() {
         enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
         assertVideoPlays()
+    }
+
+    @Test fun retainsPlayerWhenEnteringAndLeavingFullscreen() {
+        enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
+        assertVideoPlays()
+        val originalView = compose.runOnUiThread {
+            requireNotNull(findPlayer(compose.activity.window.decorView))
+        }
+        val originalPlayer = compose.runOnUiThread { requireNotNull(originalView.player) }
+        val originalPosition = compose.runOnUiThread {
+            originalPlayer.pause()
+            originalPlayer.currentPosition
+        }
+
+        compose.onNodeWithText(label(R.string.enter_fullscreen)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.exit_fullscreen)).assertExists()
+        compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
+        compose.runOnUiThread {
+            val fullscreenView = findPlayer(compose.activity.window.decorView)
+            assertSame(originalView, fullscreenView)
+            assertSame(originalPlayer, fullscreenView?.player)
+            assertTrue(originalPlayer.currentPosition >= originalPosition)
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+        }
+
+        compose.onNodeWithText(label(R.string.enter_fullscreen)).assertExists()
+        compose.onNodeWithText(label(R.string.video_url)).assertExists()
+        compose.runOnUiThread {
+            val inlineView = findPlayer(compose.activity.window.decorView)
+            assertSame(originalView, inlineView)
+            assertSame(originalPlayer, inlineView?.player)
+            assertTrue(originalPlayer.currentPosition >= originalPosition)
+        }
     }
 
     @Test fun playsAnMp4FromAnAuthorizedHtmlPage() {

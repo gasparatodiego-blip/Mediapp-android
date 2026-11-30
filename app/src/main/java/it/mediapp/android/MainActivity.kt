@@ -4,13 +4,16 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.Window
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -42,10 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
@@ -95,7 +102,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 key(shareRevision) {
                     val state by model.state.collectAsStateWithLifecycle()
-                    LinkScreen(state, model, client)
+                    LinkScreen(state, model, client, window)
                 }
             }
         }
@@ -115,7 +122,7 @@ class MainActivity : ComponentActivity() {
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpClient) {
+private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpClient, window: Window) {
     val focusManager = LocalFocusManager.current
     var browserPage by remember { mutableStateOf<HttpUrl?>(null) }
     var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
@@ -131,6 +138,21 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
             browserError = LinkError.Network
         }
         pendingPage = null
+    }
+    var fullscreen by remember(state.video) { mutableStateOf(false) }
+    val view = LocalView.current
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+    if (fullscreen) {
+        DisposableEffect(window, view) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            val normalBehavior = controller.systemBarsBehavior
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose {
+                controller.systemBarsBehavior = normalBehavior
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
     }
     Scaffold { insets ->
         val page = browserPage
@@ -148,66 +170,68 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
             )
             return@Scaffold
         }
+        val scrollState = rememberScrollState()
+        val screenModifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(insets)
-                .consumeWindowInsets(insets)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+            modifier = if (fullscreen) {
+                screenModifier.displayCutoutPadding()
+            } else {
+                screenModifier.imePadding().verticalScroll(scrollState).padding(24.dp)
+            },
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
-            Text(stringResource(R.string.link_instruction), style = MaterialTheme.typography.bodyLarge)
-            OutlinedTextField(
-                value = state.input,
-                onValueChange = model::edit,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.video_url)) },
-                singleLine = true,
-                isError = state.error == LinkError.Invalid,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            if (state.analyzing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(stringResource(R.string.analyzing))
-                TextButton(onClick = model::cancel) { Text(stringResource(R.string.cancel)) }
-            } else {
-                Button(onClick = {
-                    focusManager.clearFocus()
-                    browserError = null
-                    if (state.retryUrl != null) model.retryPlayback() else model.analyze()
-                }) {
-                    Text(stringResource(
-                        if (state.retryUrl != null) R.string.retry_playback else R.string.analyze,
-                    ))
+            if (!fullscreen) {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
+                Text(stringResource(R.string.link_instruction), style = MaterialTheme.typography.bodyLarge)
+                OutlinedTextField(
+                    value = state.input,
+                    onValueChange = model::edit,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.video_url)) },
+                    singleLine = true,
+                    isError = state.error == LinkError.Invalid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+                if (state.analyzing) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.analyzing))
+                    TextButton(onClick = model::cancel) { Text(stringResource(R.string.cancel)) }
+                } else {
+                    Button(onClick = {
+                        focusManager.clearFocus()
+                        browserError = null
+                        if (state.retryUrl != null) model.retryPlayback() else model.analyze()
+                    }) {
+                        Text(stringResource(
+                            if (state.retryUrl != null) R.string.retry_playback else R.string.analyze,
+                        ))
+                    }
                 }
-            }
-            val pageUrl = MediaUrlPolicy.parse(state.input)
-            if (!state.analyzing && state.video == null && pageUrl != null) {
-                OutlinedButton(enabled = pendingPage == null, onClick = {
-                    focusManager.clearFocus()
-                    browserError = null
-                    pendingPage = pageUrl
-                }) {
-                    Text(stringResource(R.string.open_web_session))
+                val pageUrl = MediaUrlPolicy.parse(state.input)
+                if (!state.analyzing && state.video == null && pageUrl != null) {
+                    OutlinedButton(enabled = pendingPage == null, onClick = {
+                        focusManager.clearFocus()
+                        browserError = null
+                        pendingPage = pageUrl
+                    }) {
+                        Text(stringResource(R.string.open_web_session))
+                    }
                 }
-            }
-            state.title?.let { title -> Text(title, style = MaterialTheme.typography.titleLarge) }
-            if (state.hasEmbeddedContent) Text(stringResource(R.string.detected_embed))
-            if (pendingPage != null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            (browserError ?: state.error)?.let { error ->
-                Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
-            }
-            if (!state.analyzing && state.video == null && state.candidates.isNotEmpty()) {
-                Text(stringResource(R.string.choose_source), style = MaterialTheme.typography.titleMedium)
-                state.candidates.forEachIndexed { index, candidate ->
-                    OutlinedButton(
-                        onClick = { model.selectCandidate(candidate) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.source_option, index + 1, candidate.host))
+                state.title?.let { title -> Text(title, style = MaterialTheme.typography.titleLarge) }
+                if (state.hasEmbeddedContent) Text(stringResource(R.string.detected_embed))
+                if (pendingPage != null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                (browserError ?: state.error)?.let { error ->
+                    Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
+                }
+                if (!state.analyzing && state.video == null && state.candidates.isNotEmpty()) {
+                    Text(stringResource(R.string.choose_source), style = MaterialTheme.typography.titleMedium)
+                    state.candidates.forEachIndexed { index, candidate ->
+                        OutlinedButton(
+                            onClick = { model.selectCandidate(candidate) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.source_option, index + 1, candidate.host))
+                        }
                     }
                 }
             }
@@ -215,11 +239,26 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
                 VideoPlayer(
                     video = video,
                     client = client,
+                    modifier = if (fullscreen) {
+                        Modifier.weight(1f).fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    },
                     initialPositionMs = model.resumePosition(state),
                     onPosition = { position, duration -> model.savePosition(state, position, duration) },
                     onError = { error -> model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null) },
                 )
-                TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
+                TextButton(onClick = {
+                    focusManager.clearFocus()
+                    fullscreen = !fullscreen
+                }) {
+                    Text(stringResource(
+                        if (fullscreen) R.string.exit_fullscreen else R.string.enter_fullscreen,
+                    ))
+                }
+                if (!fullscreen) {
+                    TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
+                }
             }
         }
     }
@@ -230,6 +269,7 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
 private fun VideoPlayer(
     video: MediaResolution.Video,
     client: OkHttpClient,
+    modifier: Modifier,
     initialPositionMs: Long,
     onPosition: (Long, Long) -> Unit,
     onError: (PlaybackException) -> Unit,
@@ -302,7 +342,7 @@ private fun VideoPlayer(
         }
     }
     AndroidView(
-        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        modifier = modifier,
         factory = { viewContext ->
             PlayerView(viewContext).apply {
                 layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
