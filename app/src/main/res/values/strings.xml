@@ -24,4 +24,5 @@
     <string name="quality_max">Fino a %1$dp</string>
     <string name="detected_embed">La pagina contiene un iframe. Puoi aprire la pagina interattiva per cercare un video compatibile.</string>
     <string name="slow_buffering">Il video impiega più tempo a caricarsi.</string>
+    <string name="return_home">Torna alla Home</string>
 </resources>

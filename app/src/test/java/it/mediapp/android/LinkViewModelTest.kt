@@ -1,5 +1,6 @@
 package it.mediapp.android
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -235,6 +236,34 @@ class LinkViewModelTest {
         model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = false)
         model.retryPlayback()
         assertEquals(listOf(chosen, chosen, chosen), probed)
+    }
+
+    @Test fun keepsLastPositionWhenFailedPlayerSendsLateCallbacksDuringRefresh() {
+        val source = "https://public.example/video.mp4".toHttpUrl()
+        val expired = "https://cdn.example.com/expired.mp4".toHttpUrl()
+        val refreshed = "https://cdn.example.com/refreshed.mp4".toHttpUrl()
+        val refresh = CompletableDeferred<MediaResolution>()
+        val model = LinkViewModel(
+            resolving { MediaResolution.Video(expired, MediaFormat.MP4) },
+            resolving { refresh.await() },
+        )
+
+        model.edit(source.toString())
+        model.analyze()
+        val failedPlayback = model.state.value
+        model.savePosition(failedPlayback, 20_000, 90_000)
+        model.playbackFailed(requireNotNull(failedPlayback.video), retryAvailable = true)
+        model.savePosition(failedPlayback, 0, 90_000)
+        assertEquals(20_000L, model.resumePosition(failedPlayback))
+
+        model.retryPlayback()
+        assertTrue(model.state.value.analyzing)
+        model.savePosition(failedPlayback, 0, 90_000)
+        refresh.complete(MediaResolution.Video(refreshed, MediaFormat.MP4))
+
+        val currentPlayback = model.state.value
+        assertEquals(refreshed, currentPlayback.video?.url)
+        assertEquals(20_000L, model.resumePosition(currentPlayback))
     }
 
     @Test fun aPlaybackFailureWithUnknownDurationDoesNotDiscardTheLastPosition() {

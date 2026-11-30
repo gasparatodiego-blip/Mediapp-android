@@ -37,3 +37,7 @@ Media3 distribuisce i moduli HLS e DASH con la stessa licenza Apache 2.0 del pla
 Jellyfin può essere aggiunto come fonte esplicita per librerie personali. Il client Android GPL v2.0 e lo SDK LGPL v3.0 restano riferimenti separati, da valutare quando si definisce l’integrazione. NAS, TelePlay (MIT) e HaCStream (licenza di riuso non individuata nella revisione esaminata) restano ricerche per fonti distinte, subordinate a verifiche di accesso, privacy e licenze. [Client Jellyfin](https://github.com/jellyfin/jellyfin-android/blob/1b07b1ceb96b/LICENSE.md) · [SDK Jellyfin](https://github.com/jellyfin/jellyfin-sdk-kotlin/blob/fd742cb676a9/LICENSE) · [TelePlay](https://github.com/subinps/TelePlay/tree/c4ea5a88a0cb) · [HaCStream](https://github.com/HaCStream/stremio-addon/tree/fbeebcf4bf08)
 
 Il [piano tecnico](architecture.md) definisce il flusso e i criteri di collaudo.
+
+## Home, libreria e sorgenti
+
+La Home usa Material 3 di Jetpack Compose. La libreria, i preferiti e le sorgenti sono locali al dispositivo. La cronologia registra l’URL inserito quando inizia la riproduzione. I link con parametri di query e le destinazioni risolte dopo redirect non vengono salvati. La ricerca filtra i titoli e i link salvati. Le sorgenti sono pagine HTTPS che l’utente può aprire e analizzare con il flusso esistente. [Material 3 per Compose](https://developer.android.com/develop/ui/compose/designsystems/material3) · [Licenza AndroidX](https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt)
