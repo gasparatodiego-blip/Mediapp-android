@@ -114,13 +114,7 @@ private fun pageTitle(document: Document): String? {
         it.normalName() == "meta" && it.attr("property") == "og:title"
     }?.attr("content")
     val titleElement = head.firstOrNull { it.normalName() == "title" }?.text()
-    return sequenceOf(metadata, titleElement)
-        .filterNotNull()
-        .map { title ->
-            title.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
-                .trim().take(140)
-        }
-        .firstOrNull(String::isNotBlank)
+    return sanitizeWebPageTitle(metadata) ?: sanitizeWebPageTitle(titleElement)
 }
 
 private fun extractSecureOpenGraphVideo(document: Document): List<HttpUrl> {

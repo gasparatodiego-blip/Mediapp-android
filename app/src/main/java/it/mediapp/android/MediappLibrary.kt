@@ -37,7 +37,7 @@ internal class MediappLibrary(
         val canonical = storableUrl(url) ?: return
         val current = libraryEntries.value
         val previous = current.firstOrNull { it.url == canonical }
-        val entry = LibraryEntry(canonical, cleanTitle(title) ?: previous?.title, previous?.favorite == true)
+        val entry = LibraryEntry(canonical, sanitizeWebPageTitle(title) ?: previous?.title, previous?.favorite == true)
         saveEntries(listOf(entry) + current.filterNot { it.url == canonical })
     }
 
@@ -99,14 +99,10 @@ internal class MediappLibrary(
             input.takeIf { it.length <= 2_048 }?.let(MediaUrlPolicy::parse)
                 ?.takeIf { it.encodedQuery == null }?.toString()?.takeIf { it.length <= 2_048 }
 
-        private fun cleanTitle(title: String?): String? = title
-            ?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
-            ?.trim()?.take(140)?.takeIf(String::isNotBlank)
-
         private fun parseEntry(line: String): LibraryEntry? {
             val parts = line.split('\t', limit = 3)
             if (parts.size != 3 || parts[1] !in setOf("0", "1")) return null
-            return LibraryEntry(storableUrl(parts[0]) ?: return null, cleanTitle(parts[2]), parts[1] == "1")
+            return LibraryEntry(storableUrl(parts[0]) ?: return null, sanitizeWebPageTitle(parts[2]), parts[1] == "1")
         }
     }
 }

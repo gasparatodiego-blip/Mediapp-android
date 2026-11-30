@@ -153,3 +153,14 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
     return urls;
 })()
 """
+
+private const val MAX_WEB_TITLE_INPUT = 1_024
+private const val MAX_WEB_TITLE_LENGTH = 140
+
+internal fun sanitizeWebPageTitle(title: String?): String? = title
+    ?.take(MAX_WEB_TITLE_INPUT)
+    ?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+    ?.trim()
+    ?.take(MAX_WEB_TITLE_LENGTH)
+    ?.trimEnd(Char::isHighSurrogate)
+    ?.takeIf(String::isNotBlank)

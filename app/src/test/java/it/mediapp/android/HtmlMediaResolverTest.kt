@@ -168,6 +168,12 @@ class HtmlMediaResolverTest {
         assertEquals(null, pageTitle("<p>no title</p>"))
     }
 
+    @Test fun keepsVideoTitlesValidAtTheDisplayLimit() {
+        val prefix = "a".repeat(139)
+        assertEquals(prefix, pageTitle("<title>${prefix}🎬</title>"))
+        assertEquals("Titolo", pageTitle("<meta property='og:title' content='   '><title>Titolo</title>"))
+    }
+
     @Test fun ignoresInertAndAmbiguousTitles() {
         assertEquals(null, pageTitle("<head><template><title>Inerte</title></template></head>"))
         assertEquals("Pagina", pageTitle("""
