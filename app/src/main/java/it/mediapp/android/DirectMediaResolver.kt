@@ -72,7 +72,9 @@ internal fun identifyFormat(prefix: ByteArray, contentType: String?): MediaForma
     ) return MediaFormat.MP4
 
     val header = prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
-    if ((mime == null || mime in HLS_TYPES) && header.startsWith("#EXTM3U")) return MediaFormat.HLS
+    if ((mime == null || mime in HLS_TYPES) && header.lineSequence().first().trimEnd() == "#EXTM3U") {
+        return MediaFormat.HLS
+    }
     if ((mime == null || mime in DASH_TYPES) && hasDashRoot(header)) return MediaFormat.DASH
     return null
 }
