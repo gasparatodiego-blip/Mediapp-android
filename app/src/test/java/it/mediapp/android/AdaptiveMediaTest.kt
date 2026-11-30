@@ -26,6 +26,12 @@ class AdaptiveMediaTest {
         assertNull(identifyFormat("#EXTM3U\n#EXT".toByteArray(), "text/html"))
     }
 
+    @Test fun requiresTheHlsMarkerOnItsOwnLine() {
+        assertEquals(MediaFormat.HLS, identifyFormat("#EXTM3U \r\n#EXT-X-VERSION:3".toByteArray(), null))
+        assertNull(identifyFormat("#EXTM3U_BACKUP\n".toByteArray(), "text/plain"))
+        assertNull(identifyFormat("#EXTM3U <html>\n".toByteArray(), "application/vnd.apple.mpegurl"))
+    }
+
     @Test fun identifiesDashRootAfterXmlDeclarationAndComments() {
         val manifest = "\uFEFF<?xml version=\"1.0\"?>\n<!-- generated -->\n<!-- example -->\n<MPD type=\"static\">"
         for (mime in listOf("application/dash+xml", "application/xml", "text/xml", "application/octet-stream", null)) {
