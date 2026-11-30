@@ -113,8 +113,9 @@ internal class LinkViewModel(
     fun savePosition(playback: LinkState, positionMs: Long, durationMs: Long) {
         val video = playback.video ?: return
         val source = playback.playbackSource ?: return
-        val activeVideo = mutableState.value.video
-        if (durationMs <= 0 || (activeVideo != null && activeVideo !== video)) return
+        val current = mutableState.value
+        if (durationMs <= 0 || current.analyzing || current.error == LinkError.Playback || current.retryUrl != null) return
+        if (current.video != null && current.video !== video) return
         val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
         resume = PlaybackBookmark(source, video.format, position)
     }

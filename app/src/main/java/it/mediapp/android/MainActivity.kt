@@ -40,6 +40,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
         }
         ViewModelProvider(this, factory)[LinkViewModel::class.java]
     }
+    private val library by lazy { MediappLibrary(applicationContext) }
     private var shareRevision by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,7 +105,33 @@ class MainActivity : ComponentActivity() {
             ) {
                 key(shareRevision) {
                     val state by model.state.collectAsStateWithLifecycle()
-                    LinkScreen(state, model, client, window)
+                    val homeState = rememberSaveableStateHolder()
+                    var showLink by rememberSaveable { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
+                    if (showLink) {
+                        val goHome = {
+                            model.edit("")
+                            showLink = false
+                        }
+                        BackHandler(onBack = goHome)
+                        LinkScreen(state, model, client, window, goHome, library::record)
+                    } else {
+                        val entries by library.entries.collectAsStateWithLifecycle()
+                        val sources by library.sources.collectAsStateWithLifecycle()
+                        homeState.SaveableStateProvider("home") {
+                            HomeScreen(
+                                library = entries,
+                                sources = sources,
+                                onOpenLink = { url ->
+                                    model.edit(url)
+                                    showLink = true
+                                    model.analyze()
+                                },
+                                onToggleFavorite = library::toggleFavorite,
+                                onAddSource = library::addSource,
+                                onRemoveSource = library::removeSource,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -122,7 +151,14 @@ class MainActivity : ComponentActivity() {
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpClient, window: Window) {
+private fun LinkScreen(
+    state: LinkState,
+    model: LinkViewModel,
+    client: OkHttpClient,
+    window: Window,
+    onHome: () -> Unit,
+    onPlaybackStarted: (String, String?) -> Unit,
+) {
     val focusManager = LocalFocusManager.current
     var browserPage by remember { mutableStateOf<HttpUrl?>(null) }
     var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
@@ -181,6 +217,7 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (!fullscreen) {
+                TextButton(onClick = onHome) { Text(stringResource(R.string.return_home)) }
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
                 Text(stringResource(R.string.link_instruction), style = MaterialTheme.typography.bodyLarge)
                 OutlinedTextField(
@@ -246,6 +283,7 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
                     },
                     initialPositionMs = model.resumePosition(state),
                     onPosition = { position, duration -> model.savePosition(state, position, duration) },
+                    onStarted = { onPlaybackStarted(state.input, state.title) },
                     onError = { error -> model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null) },
                 )
                 TextButton(onClick = {
@@ -272,6 +310,7 @@ private fun VideoPlayer(
     modifier: Modifier,
     initialPositionMs: Long,
     onPosition: (Long, Long) -> Unit,
+    onStarted: () -> Unit,
     onError: (PlaybackException) -> Unit,
 ) {
     val context = LocalContext.current
@@ -302,7 +341,15 @@ private fun VideoPlayer(
         }
     }
     DisposableEffect(player, lifecycle) {
+        var started = false
         val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && !started) {
+                    started = true
+                    onStarted()
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 onPosition(player.currentPosition, player.duration)
                 onError(error)
