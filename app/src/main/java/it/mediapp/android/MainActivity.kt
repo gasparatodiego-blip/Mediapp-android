@@ -316,7 +316,7 @@ private fun VideoPlayer(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(video, client) {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context).setHandleAudioBecomingNoisy(true).build().apply {
             setMediaSource(createMediaSource(video, client))
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
             if (initialPositionMs > 0) seekTo(initialPositionMs)

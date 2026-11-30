@@ -38,6 +38,8 @@ Jellyfin può essere aggiunto come fonte esplicita per librerie personali. Il cl
 
 Il [piano tecnico](architecture.md) definisce il flusso e i criteri di collaudo.
 
+Media3 gestisce il cambio di uscita audio con `setHandleAudioBecomingNoisy`. Alla disconnessione delle cuffie Android può segnalare il passaggio agli altoparlanti e Mediapp mette in pausa il player. La prova su dispositivo richiede un cambio di uscita reale. [ExoPlayer.Builder](https://developer.android.com/reference/androidx/media3/exoplayer/ExoPlayer.Builder#setHandleAudioBecomingNoisy(boolean))
+
 ## Home, libreria e sorgenti
 
 La Home usa Material 3 di Jetpack Compose. La libreria, i preferiti e le sorgenti sono locali al dispositivo. La cronologia registra l’URL inserito quando inizia la riproduzione. I link con parametri di query e le destinazioni risolte dopo redirect non vengono salvati. La ricerca filtra i titoli e i link salvati. Le sorgenti sono pagine HTTPS che l’utente può aprire e analizzare con il flusso esistente. [Material 3 per Compose](https://developer.android.com/develop/ui/compose/designsystems/material3) · [Licenza AndroidX](https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt)
