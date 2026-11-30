@@ -78,6 +78,16 @@ class AdaptiveMediaTest {
         assertEquals(destination, result.url)
     }
 
+    @Test fun acceptsOnlyConsistentPartialResponsesBeginningAtByteZero() {
+        assertTrue(startsAtFirstByte("bytes 0-31/64"))
+        assertTrue(startsAtFirstByte("Bytes 0-31/*"))
+        assertTrue(startsAtFirstByte("bytes 00-31/64"))
+        assertFalse(startsAtFirstByte("bytes 32-63/64"))
+        assertFalse(startsAtFirstByte("bytes 0-64/64"))
+        assertFalse(startsAtFirstByte("bytes 0-"))
+        assertFalse(startsAtFirstByte(null))
+    }
+
     @Test fun rateLimitedMediaProbeDoesNotImmediatelyFetchThePageAgain() = runBlocking {
         val requests = AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { chain ->

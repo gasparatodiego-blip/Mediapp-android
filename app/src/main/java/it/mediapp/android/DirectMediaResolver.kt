@@ -39,7 +39,7 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
         if (response.code == 408 || response.code == 429 || response.code >= 500) return MediaResolution.NetworkError
         if (response.code !in setOf(200, 206)) return MediaResolution.Unsupported
         if (response.code == 206 &&
-            response.header("Content-Range")?.startsWith("bytes 0-", ignoreCase = true) != true
+            !startsAtFirstByte(response.header("Content-Range"))
         ) return MediaResolution.Unsupported
 
         val body = response.body ?: return MediaResolution.Unsupported
@@ -52,6 +52,15 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
 
     private fun networkFailure(error: IOException): MediaResolution =
         if (error is BlockedMediaRequest) MediaResolution.Blocked else MediaResolution.NetworkError
+}
+
+private val FIRST_BYTE_RANGE = Regex("""bytes 0+-([0-9]+)/([0-9]+|\*)""", RegexOption.IGNORE_CASE)
+
+internal fun startsAtFirstByte(contentRange: String?): Boolean {
+    val range = FIRST_BYTE_RANGE.matchEntire(contentRange ?: return false) ?: return false
+    val end = range.groupValues[1].toLongOrNull() ?: return false
+    val total = range.groupValues[2]
+    return total == "*" || (total.toLongOrNull()?.let { end < it } == true)
 }
 
 private const val PROBE_BYTES = 2_048L
