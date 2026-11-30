@@ -36,7 +36,7 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
 
     private fun inspect(response: Response): MediaResolution {
         if (response.code in setOf(401, 403, 451)) return MediaResolution.AccessDenied
-        if (response.code >= 500) return MediaResolution.NetworkError
+        if (response.code == 408 || response.code == 429 || response.code >= 500) return MediaResolution.NetworkError
         if (response.code !in setOf(200, 206)) return MediaResolution.Unsupported
         if (response.code == 206 &&
             response.header("Content-Range")?.startsWith("bytes 0-", ignoreCase = true) != true
