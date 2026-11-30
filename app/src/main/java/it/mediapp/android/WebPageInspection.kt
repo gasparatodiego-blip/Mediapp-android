@@ -12,22 +12,24 @@ internal fun extractIframeUrls(html: String, pageUrl: HttpUrl): List<HttpUrl> =
 
 internal fun extractIframeUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl> {
     if (!MediaUrlPolicy.allows(pageUrl)) return emptyList()
-    val baseHref = document.select("base[href]").firstOrNull { it.closest("template") == null }
-        ?.attr("href")?.trim()
-    val baseUrl = if (baseHref.isNullOrEmpty()) pageUrl else MediaUrlPolicy.redirect(pageUrl, baseHref)
+    val baseUrl = document.mediaBaseUrl(pageUrl)
 
     return document.select("iframe[src]").asSequence()
         .filter { it.closest("template") == null && !it.hasAttr("srcdoc") && !it.hasAttr("sandbox") }
         .map { it.attr("src").trim() }
         .filter { it.isNotEmpty() }
-        .mapNotNull { src ->
-            if (baseUrl == null) MediaUrlPolicy.parse(src) else MediaUrlPolicy.redirect(baseUrl, src)
-        }
-        .filter { it.scheme == pageUrl.scheme && it.host == pageUrl.host && it.port == pageUrl.port }
+        .mapNotNull { src -> MediaUrlPolicy.resolveReference(baseUrl, src) }
+        .filter { MediaUrlPolicy.sameOrigin(it, pageUrl) }
         .filter { it != pageUrl }
         .distinct()
         .take(MAX_IFRAME_CANDIDATES)
         .toList()
+}
+
+internal fun Document.mediaBaseUrl(pageUrl: HttpUrl): HttpUrl? {
+    val baseHref = select("base[href]").firstOrNull { it.closest("template") == null }
+        ?.attr("href")?.trim()
+    return if (baseHref.isNullOrEmpty()) pageUrl else MediaUrlPolicy.redirect(pageUrl, baseHref)
 }
 
 /** A page script can populate an inline iframe after the initial HTML request. */

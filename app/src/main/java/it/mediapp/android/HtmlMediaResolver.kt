@@ -91,17 +91,13 @@ internal fun extractVideoUrls(html: String, pageUrl: HttpUrl): List<HttpUrl> =
     extractVideoUrls(Jsoup.parse(html, pageUrl.toString()), pageUrl)
 
 private fun extractVideoUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl> {
-    val baseHref = document.select("base[href]").firstOrNull { it.closest("template") == null }
-        ?.attr("href")?.trim()
-    val baseUrl = if (baseHref.isNullOrEmpty()) pageUrl else MediaUrlPolicy.redirect(pageUrl, baseHref)
+    val baseUrl = document.mediaBaseUrl(pageUrl)
 
     val declaredSources = document.select("video[src], video > source[src]").asSequence()
         .filter { it.closest("template") == null && isPlausibleMediaType(it.attr("type")) }
         .map { it.attr("src").trim() }
         .filter { it.isNotEmpty() }
-        .mapNotNull { src ->
-            if (baseUrl == null) MediaUrlPolicy.parse(src) else MediaUrlPolicy.redirect(baseUrl, src)
-        }
+        .mapNotNull { src -> MediaUrlPolicy.resolveReference(baseUrl, src) }
         .distinct()
         .take(MAX_CANDIDATES)
         .toList()
