@@ -6,3 +6,7 @@ Apri il file APK nella pagina di GitHub e seleziona **Download raw file**. È ne
 Sul Samsung con Android 8.0 o successivo, apri l’APK da **Archivio → Download**. Se Android lo richiede, consenti temporaneamente l’installazione dalla sorgente che ha aperto il file. Una versione già installata con una firma diversa richiede la rimozione prima di installare il debug. Salva i dati prima di rimuoverla.
 
 Build debug, lint, 43 test JVM, firma v2 e allineamento verificati. Il collaudo su Samsung e l’esecuzione dei test strumentali su questa revisione sono ancora da completare. Il checksum è in `SHA256SUMS`.
+
+## Revisione con schermo intero
+
+L’APK `Mediapp-0.1.0-19e5dd1-debug.apk` include lo schermo intero della [PR #27](https://github.com/gasparatodiego-blip/Mediapp-android/pull/27). Build, lint e 43 test JVM superati. Il nuovo test strumentale è compilato. Il collaudo su dispositivo resta da eseguire.
