@@ -1,5 +1,6 @@
 package it.mediapp.android
 
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -67,6 +68,25 @@ class AdaptiveMediaTest {
         assertEquals("bytes=0-2047", observedRange.get())
         assertEquals(MediaFormat.DASH, result.format)
         assertEquals(destination, result.url)
+    }
+
+    @Test fun rateLimitedMediaProbeDoesNotImmediatelyFetchThePageAgain() = runTest {
+        val requests = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(429)
+                .message("Too Many Requests")
+                .header("Retry-After", "60")
+                .body("".toResponseBody())
+                .build()
+        }.build()
+
+        val resolver = HtmlMediaResolver(client, DirectMediaResolver(client))
+        assertEquals(MediaResolution.NetworkError, resolver.resolve("https://example.com/watch".toHttpUrl()))
+        assertEquals(1, requests.get())
     }
 
     @Test fun blocksProtectedHlsIncludingProtectionOnChildPlaylists() {
