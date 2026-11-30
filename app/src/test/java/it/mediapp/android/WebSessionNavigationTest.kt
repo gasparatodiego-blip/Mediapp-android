@@ -13,6 +13,13 @@ class WebSessionNavigationTest {
         assertTrue(allowsWebSessionNavigation(page, "https://media.example.com:443/watch/next?part=2"))
     }
 
+    @Test fun permitsInlineFrameAsASubresourceOnly() {
+        assertTrue(allowsWebResource("about:srcdoc"))
+        assertFalse(allowsWebSessionNavigation(page, "about:srcdoc"))
+        assertFalse(allowsWebResource("about:blank"))
+        assertFalse(allowsWebResource("file:///sdcard/watch.html"))
+    }
+
     @Test fun declinesCrossOriginAndUnsafeNavigation() {
         val destinations = listOf(
             "https://different.example.com/watch",

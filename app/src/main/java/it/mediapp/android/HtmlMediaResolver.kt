@@ -68,7 +68,7 @@ internal class HtmlMediaResolver(client: OkHttpClient, private val direct: Media
         val candidates = extractVideoUrls(document, pageUrl)
         val title = pageTitle(document)
         return if (candidates.isEmpty()) {
-            MediaResolution.Page(title, extractIframeUrls(document, pageUrl).isNotEmpty())
+            MediaResolution.Page(title, hasInteractiveFrame(document, pageUrl))
         } else {
             MediaResolution.Candidates(candidates, title)
         }

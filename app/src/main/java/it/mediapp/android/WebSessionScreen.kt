@@ -373,6 +373,7 @@ private fun createSessionView(
     }
 }
 
-private fun allowsWebResource(destination: String): Boolean =
-    destination.startsWith("data:", ignoreCase = true) || destination.startsWith("blob:", ignoreCase = true) ||
+internal fun allowsWebResource(destination: String): Boolean =
+    destination == "about:srcdoc" ||
+        destination.startsWith("data:", ignoreCase = true) || destination.startsWith("blob:", ignoreCase = true) ||
         MediaUrlPolicy.parse(destination.substringBefore('#')) != null
