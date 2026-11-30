@@ -59,7 +59,7 @@ private const val MP4_SIGNATURE_BYTES = 12
 private val GENERIC_MEDIA_TYPES = setOf("application/octet-stream", "binary/octet-stream")
 private val MP4_TYPES = setOf("video/mp4", "application/mp4") + GENERIC_MEDIA_TYPES
 private val HLS_TYPES = setOf(
-    "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
+    "application/vnd.apple.mpegurl", "application/mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
     "text/plain",
 ) + GENERIC_MEDIA_TYPES
 private val DASH_TYPES = setOf("application/dash+xml", "application/xml", "text/xml", "text/plain") + GENERIC_MEDIA_TYPES

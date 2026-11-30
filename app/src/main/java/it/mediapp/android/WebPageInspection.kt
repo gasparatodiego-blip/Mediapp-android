@@ -93,7 +93,7 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
         }
         const supportedTypes = [
             'video/mp4', 'application/mp4', 'application/octet-stream', 'binary/octet-stream',
-            'application/vnd.apple.mpegurl', 'application/x-mpegurl', 'audio/mpegurl', 'audio/x-mpegurl',
+            'application/vnd.apple.mpegurl', 'application/mpegurl', 'application/x-mpegurl', 'audio/mpegurl', 'audio/x-mpegurl',
             'application/dash+xml',
         ];
         if (type && !supportedTypes.includes(type)) return;

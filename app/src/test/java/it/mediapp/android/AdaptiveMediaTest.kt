@@ -33,6 +33,14 @@ class AdaptiveMediaTest {
         assertNull(identifyFormat("#EXTM3U <html>\n".toByteArray(), "application/vnd.apple.mpegurl"))
     }
 
+    @Test fun recognizesMpegUrlMimeInADeclaredHtmlSourceAndTheMediaProbe() {
+        val page = "https://example.com/watch".toHttpUrl()
+        val html = """<video><source src="/playlist" type="application/mpegurl"></video>"""
+        assertEquals(listOf("https://example.com/playlist".toHttpUrl()), extractVideoUrls(html, page))
+        assertEquals(MediaFormat.HLS, identifyFormat("#EXTM3U\n".toByteArray(), "application/mpegurl"))
+        assertNull(identifyFormat("<html>".toByteArray(), "application/mpegurl"))
+    }
+
     @Test fun identifiesDashRootAfterXmlDeclarationAndComments() {
         val manifest = "\uFEFF<?xml version=\"1.0\"?>\n<!-- generated -->\n<!-- example -->\n<MPD type=\"static\">"
         for (mime in listOf("application/dash+xml", "application/xml", "text/xml", "application/octet-stream", null)) {
