@@ -181,17 +181,21 @@ class LinkViewModelTest {
         )
         model.edit("https://example.com/watch")
         model.analyze()
-        val video = requireNotNull(model.state.value.video)
-        assertEquals("Film di prova", model.state.value.title)
-        model.savePosition(video, 13_000, 40_000)
-        assertEquals(13_000L, model.resumePosition(video))
-        assertEquals(0L, model.resumePosition(MediaResolution.Video(
-            "https://cdn.example.com/other.mp4".toHttpUrl(), MediaFormat.MP4,
-        )))
-        model.savePosition(video, 40_000, 40_000)
-        assertEquals(0L, model.resumePosition(video))
-        model.savePosition(video, 20_000, Long.MIN_VALUE)
-        assertEquals(0L, model.resumePosition(video))
+        val playback = model.state.value
+        assertEquals("Film di prova", playback.title)
+        model.savePosition(playback, 13_000, 40_000)
+        assertEquals(13_000L, model.resumePosition(playback))
+
+        val otherSource = "https://cdn.example.com/other.mp4".toHttpUrl()
+        val otherPlayback = LinkState(
+            video = playback.video,
+            playbackSource = otherSource,
+        )
+        assertEquals(0L, model.resumePosition(otherPlayback))
+        model.savePosition(playback, 40_000, 40_000)
+        assertEquals(0L, model.resumePosition(playback))
+        model.savePosition(playback, 20_000, Long.MIN_VALUE)
+        assertEquals(0L, model.resumePosition(playback))
     }
 
     @Test fun retriesTheFailedSelectedSourceAndKeepsOtherCandidates() {
@@ -207,14 +211,20 @@ class LinkViewModelTest {
         model.edit("https://example.com/watch")
         model.acceptWebCandidates(listOf(first, chosen), "Titolo pagina")
         model.selectCandidate(chosen)
-        assertEquals(expired, model.state.value.video?.url)
-        model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = true)
+        val initialPlayback = model.state.value
+        assertEquals(expired, initialPlayback.video?.url)
+        model.savePosition(initialPlayback, 13_000, 40_000)
+        model.playbackFailed(requireNotNull(initialPlayback.video), retryAvailable = true)
         assertEquals(listOf(first, chosen), model.state.value.candidates)
         assertEquals(chosen, model.state.value.retryUrl)
         model.retryPlayback()
         assertEquals(listOf(chosen, chosen), probed)
-        assertEquals(refreshed, model.state.value.video?.url)
-        assertEquals("Titolo pagina", model.state.value.title)
+        val refreshedPlayback = model.state.value
+        assertEquals(refreshed, refreshedPlayback.video?.url)
+        assertEquals("Titolo pagina", refreshedPlayback.title)
+        assertEquals(13_000L, model.resumePosition(refreshedPlayback))
+        model.savePosition(initialPlayback, 0, 40_000)
+        assertEquals(13_000L, model.resumePosition(refreshedPlayback))
         model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = false)
         model.retryPlayback()
         assertEquals(listOf(chosen, chosen), probed)
@@ -224,11 +234,14 @@ class LinkViewModelTest {
         val source = "https://public.example/video.mp4".toHttpUrl()
         val video = MediaResolution.Video(source, MediaFormat.MP4)
         val model = LinkViewModel(resolving { video })
-        model.savePosition(video, 20_000, 90_000)
-        model.savePosition(video, 0, Long.MIN_VALUE)
-        assertEquals(20_000L, model.resumePosition(video))
-        model.savePosition(video, 90_000, 90_000)
-        assertEquals(0L, model.resumePosition(video))
+        model.edit(source.toString())
+        model.analyze()
+        val playback = model.state.value
+        model.savePosition(playback, 20_000, 90_000)
+        model.savePosition(playback, 0, Long.MIN_VALUE)
+        assertEquals(20_000L, model.resumePosition(playback))
+        model.savePosition(playback, 90_000, 90_000)
+        assertEquals(0L, model.resumePosition(playback))
     }
 
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =

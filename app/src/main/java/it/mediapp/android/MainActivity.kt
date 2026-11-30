@@ -215,8 +215,8 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
                 VideoPlayer(
                     video = video,
                     client = client,
-                    initialPositionMs = model.resumePosition(video),
-                    onPosition = { position, duration -> model.savePosition(video, position, duration) },
+                    initialPositionMs = model.resumePosition(state),
+                    onPosition = { position, duration -> model.savePosition(state, position, duration) },
                     onError = { error -> model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null) },
                 )
                 TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
@@ -263,7 +263,10 @@ private fun VideoPlayer(
     }
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) = onError(error)
+            override fun onPlayerError(error: PlaybackException) {
+                onPosition(player.currentPosition, player.duration)
+                onError(error)
+            }
 
             override fun onEvents(player: Player, events: Player.Events) {
                 isPlaying = player.isPlaying

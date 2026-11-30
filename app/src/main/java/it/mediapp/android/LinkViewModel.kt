@@ -32,7 +32,13 @@ internal class LinkViewModel(
     private val mutableState = MutableStateFlow(LinkState())
     val state = mutableState.asStateFlow()
     private var analysis: Job? = null
-    private var resume: Pair<HttpUrl, Long>? = null
+    private data class PlaybackBookmark(
+        val source: HttpUrl,
+        val format: MediaFormat,
+        val positionMs: Long,
+    )
+
+    private var resume: PlaybackBookmark? = null
 
     fun edit(input: String) {
         analysis?.cancel()
@@ -97,13 +103,19 @@ internal class LinkViewModel(
         }
     }
 
-    fun resumePosition(video: MediaResolution.Video): Long =
-        resume?.takeIf { it.first == video.url }?.second ?: 0L
+    fun resumePosition(playback: LinkState): Long {
+        val video = playback.video ?: return 0L
+        val source = playback.playbackSource ?: return 0L
+        return resume?.takeIf { it.source == source && it.format == video.format }?.positionMs ?: 0L
+    }
 
-    fun savePosition(video: MediaResolution.Video, positionMs: Long, durationMs: Long) {
-        if (durationMs <= 0) return
+    fun savePosition(playback: LinkState, positionMs: Long, durationMs: Long) {
+        val video = playback.video ?: return
+        val source = playback.playbackSource ?: return
+        val activeVideo = mutableState.value.video
+        if (durationMs <= 0 || (activeVideo != null && activeVideo !== video)) return
         val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
-        resume = video.url to position
+        resume = PlaybackBookmark(source, video.format, position)
     }
 
     fun cancel() = edit(mutableState.value.input)
