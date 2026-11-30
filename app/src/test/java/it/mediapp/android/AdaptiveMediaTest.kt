@@ -88,6 +88,40 @@ class AdaptiveMediaTest {
         assertFalse(startsAtFirstByte(null))
     }
 
+    @Test fun htmlResponseSkipsTheProbeBodyAndUsesThePageResolver() = runBlocking {
+        val mediaReads = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val contentType = "text/html".toMediaType()
+            val body = if (request.header("Range") != null) {
+                object : okhttp3.ResponseBody() {
+                    private val stream = okio.Buffer()
+                    override fun contentType() = contentType
+                    override fun contentLength() = 0L
+                    override fun source(): okio.BufferedSource {
+                        mediaReads.incrementAndGet()
+                        return stream
+                    }
+                    override fun close() = Unit
+                }
+            } else {
+                """<video src="/film.mp4"></video>""".toResponseBody(contentType)
+            }
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(body)
+                .build()
+        }.build()
+
+        val resolver = HtmlMediaResolver(client, DirectMediaResolver(client))
+        val result = resolver.resolve("https://example.com/watch".toHttpUrl()) as MediaResolution.Candidates
+        assertEquals(listOf("https://example.com/film.mp4".toHttpUrl()), result.urls)
+        assertEquals(0, mediaReads.get())
+    }
+
     @Test fun rateLimitedMediaProbeDoesNotImmediatelyFetchThePageAgain() = runBlocking {
         val requests = AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { chain ->

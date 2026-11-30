@@ -8,6 +8,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
+import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -54,9 +55,7 @@ internal class HtmlMediaResolver(client: OkHttpClient, private val direct: Media
 
         val body = response.body ?: return MediaResolution.Unsupported
         val mediaType = body.contentType() ?: return MediaResolution.Unsupported
-        val isHtml = mediaType.type == "text" && mediaType.subtype == "html" ||
-            mediaType.type == "application" && mediaType.subtype == "xhtml+xml"
-        if (!isHtml) return MediaResolution.Unsupported
+        if (!mediaType.isHtml()) return MediaResolution.Unsupported
 
         // The body source is already decoded by OkHttp when it handles gzip.
         val source = body.source()
@@ -77,6 +76,9 @@ internal class HtmlMediaResolver(client: OkHttpClient, private val direct: Media
     private fun networkFailure(error: IOException): MediaResolution =
         if (error is BlockedMediaRequest) MediaResolution.Blocked else MediaResolution.NetworkError
 }
+
+internal fun MediaType.isHtml(): Boolean =
+    type == "text" && subtype == "html" || type == "application" && subtype == "xhtml+xml"
 
 private const val MAX_HTML_BYTES = 512L * 1024
 private const val MAX_CANDIDATES = 10
