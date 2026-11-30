@@ -8,6 +8,8 @@
     <string name="choose_source">Scegli una sorgente video</string>
     <string name="source_option">Sorgente %1$d — %2$s</string>
     <string name="close_player">Chiudi player</string>
+    <string name="enter_fullscreen">Schermo intero</string>
+    <string name="exit_fullscreen">Esci da schermo intero</string>
     <string name="player_description">Player video</string>
     <string name="error_invalid">Inserisci un URL HTTPS valido con un host pubblico e porta 443.</string>
     <string name="error_blocked">Il link o un reindirizzamento punta a una destinazione non consentita.</string>
