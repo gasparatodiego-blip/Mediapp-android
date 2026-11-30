@@ -59,8 +59,6 @@ private const val MAX_WEB_CANDIDATES = 10
 private const val MAX_CANDIDATE_LENGTH = 8_192
 private const val MAX_SCAN_RESPONSE_LENGTH = 100_000
 private const val SCAN_TIMEOUT_MILLIS = 5_000L
-private const val MAX_WEB_TITLE_INPUT = 1_024
-private const val MAX_WEB_TITLE_LENGTH = 140
 
 internal const val WEB_SESSION_VIDEO_SAMPLER = VIDEO_DOM_SAMPLER_SCRIPT
 
@@ -84,14 +82,6 @@ internal fun decodeWebSessionCandidates(raw: String?): List<HttpUrl> {
         }
         .distinct()
 }
-
-internal fun sanitizeWebPageTitle(title: String?): String? = title
-    ?.take(MAX_WEB_TITLE_INPUT)
-    ?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
-    ?.trim()
-    ?.take(MAX_WEB_TITLE_LENGTH)
-    ?.trimEnd(Char::isHighSurrogate)
-    ?.takeIf(String::isNotBlank)
 
 @Composable
 internal fun WebSessionScreen(
