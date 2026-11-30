@@ -43,10 +43,13 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
         ) return MediaResolution.Unsupported
 
         val body = response.body ?: return MediaResolution.Unsupported
+        val contentType = body.contentType()
+        if (contentType?.isHtml() == true) return MediaResolution.Unsupported
+
         val source = body.source()
         source.request(PROBE_BYTES)
         val prefix = source.readByteArray(minOf(source.buffer.size, PROBE_BYTES))
-        val format = identifyFormat(prefix, body.contentType()?.toString()) ?: return MediaResolution.Unsupported
+        val format = identifyFormat(prefix, contentType?.toString()) ?: return MediaResolution.Unsupported
         return MediaResolution.Video(response.request.url, format)
     }
 
