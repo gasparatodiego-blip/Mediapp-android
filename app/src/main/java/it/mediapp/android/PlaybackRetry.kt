@@ -72,7 +72,7 @@ internal fun httpPlaybackRetryDelayMs(
         }
         val delay = Duration.between(now, date)
         if (delay > Duration.ofMillis(MAX_RETRY_AFTER_MS)) return null
-        delay.toMillis().coerceAtLeast(0)
+        if (delay.isNegative) 0L else (delay.toNanos() + 999_999) / 1_000_000
     }
     return maxOf(defaultDelayMs, serverDelayMs)
 }

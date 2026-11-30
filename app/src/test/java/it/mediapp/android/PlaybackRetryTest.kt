@@ -53,6 +53,18 @@ class PlaybackRetryTest {
         assertNull(httpDelay(404, "2"))
     }
 
+    @Test fun roundsFractionalRetryAfterUpToTheNextMillisecond() {
+        assertEquals(
+            3_000L,
+            httpPlaybackRetryDelayMs(
+                503,
+                mapOf("Retry-After" to listOf("Wed, 21 Oct 2015 07:28:03 GMT")),
+                1_000L,
+                Instant.parse("2015-10-21T07:28:00.000500Z"),
+            ),
+        )
+    }
+
     private fun httpDelay(status: Int, vararg values: String): Long? =
         httpPlaybackRetryDelayMs(
             status,
