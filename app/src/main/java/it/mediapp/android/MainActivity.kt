@@ -306,6 +306,7 @@ private fun LinkScreen(
                     },
                     initialPositionMs = model.resumePosition(state),
                     onPosition = { position, duration -> model.savePosition(state, position, duration) },
+                    onCompleted = { model.playbackCompleted(state) },
                     onStarted = { onPlaybackStarted(state.input, state.title) },
                     onError = { error -> model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null) },
                 )
@@ -333,6 +334,7 @@ private fun VideoPlayer(
     modifier: Modifier,
     initialPositionMs: Long,
     onPosition: (Long, Long) -> Unit,
+    onCompleted: () -> Unit,
     onStarted: () -> Unit,
     onError: (PlaybackException) -> Unit,
 ) {
@@ -379,7 +381,7 @@ private fun VideoPlayer(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    onPosition(player.duration, player.duration)
+                    onCompleted()
                 }
             }
 
@@ -417,7 +419,7 @@ private fun VideoPlayer(
         onDispose {
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
-            onPosition(player.currentPosition, player.duration)
+            if (player.playbackState != Player.STATE_ENDED) onPosition(player.currentPosition, player.duration)
             player.release()
         }
     }

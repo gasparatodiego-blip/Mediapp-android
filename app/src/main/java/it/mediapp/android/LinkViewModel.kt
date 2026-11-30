@@ -124,6 +124,14 @@ internal class LinkViewModel(
         }
     }
 
+    fun playbackCompleted(playback: LinkState) {
+        val video = playback.video ?: return
+        val source = playback.playbackSource ?: return
+        if (mutableState.value.video === video) {
+            resumePositions.remove(PlaybackBookmarkKey(source, video.format))
+        }
+    }
+
     fun cancel() = edit(mutableState.value.input)
 
     fun playbackFailed(video: MediaResolution.Video, retryAvailable: Boolean) {

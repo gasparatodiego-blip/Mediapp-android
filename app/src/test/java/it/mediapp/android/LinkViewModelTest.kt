@@ -298,6 +298,22 @@ class LinkViewModelTest {
         assertEquals(10_009L, model.resumePosition(open(9)))
     }
 
+    @Test fun completionClearsTheCurrentBookmarkWithoutKnowingDuration() {
+        val source = "https://example.com/video.mp4"
+        val model = LinkViewModel(resolving { MediaResolution.Video(it, MediaFormat.MP4) })
+        model.edit(source)
+        model.analyze()
+        val old = model.state.value
+        model.savePosition(old, 20_000, 60_000)
+        model.analyze()
+        val active = model.state.value
+
+        model.playbackCompleted(old)
+        assertEquals(20_000L, model.resumePosition(active))
+        model.playbackCompleted(active)
+        assertEquals(0L, model.resumePosition(active))
+    }
+
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =
         object : MediaResolver {
             override suspend fun resolve(url: HttpUrl): MediaResolution = resolve.invoke(url)
