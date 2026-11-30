@@ -92,6 +92,22 @@ class WebSessionDomTest {
         )
     }
 
+    @Test fun samplesUnsandboxedSrcdocAndIgnoresExplicitWebm() {
+        val fixture = """
+            <!doctype html>
+            <iframe srcdoc='<video preload="none">
+                <source src="example.webm" type="video/webm; codecs=vp9">
+                <source src="example.mp4" type="video/mp4">
+            </video>'></iframe>
+            <iframe sandbox="allow-same-origin" srcdoc='<video preload="none" src="sandboxed.mp4"></video>'></iframe>
+        """.trimIndent()
+
+        assertEquals(
+            listOf("https://media.example.com/watch/example.mp4".toHttpUrl()),
+            sampleFixture(mapOf(page to fixture)),
+        )
+    }
+
     @Test fun usesSecureVideoMetadataOnlyWhenTheDomHasNoCandidate() {
         val head = """
             <!doctype html>

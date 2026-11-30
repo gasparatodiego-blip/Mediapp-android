@@ -30,6 +30,14 @@ internal fun extractIframeUrls(document: Document, pageUrl: HttpUrl): List<HttpU
         .toList()
 }
 
+/** A page script can populate an inline iframe after the initial HTML request. */
+internal fun hasInteractiveFrame(document: Document, pageUrl: HttpUrl): Boolean =
+    extractIframeUrls(document, pageUrl).isNotEmpty() ||
+        document.select("iframe:not([sandbox])").any { frame ->
+            frame.closest("template") == null &&
+                (frame.hasAttr("srcdoc") || frame.attr("src").isBlank())
+        }
+
 /** Reads the live DOM and returns an array of candidate URLs for native validation. */
 internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
 (() => {
@@ -94,26 +102,42 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
         addUrl(secureUrl);
     }
 
-    function inspect(doc, depth) {
-        if (!doc || !doc.location || doc.location.origin !== origin ||
+    function inspect(doc, depth, isInlineFrame = false) {
+        if (!doc || !doc.location ||
             urls.length >= maxUrls || documentsInspected >= maxDocuments) return;
+        // about:srcdoc's URL has no origin. Its Window inherits the embedding document's origin.
+        if (isInlineFrame) {
+            if (doc.location.href !== 'about:srcdoc' || !doc.defaultView ||
+                doc.defaultView.origin !== origin) return;
+        } else if (doc.location.origin !== origin) {
+            return;
+        }
         documentsInspected++;
 
         const videos = doc.querySelectorAll('video, video > source[src]');
-        for (let i = 0; i < videos.length && i < 100 && urls.length < maxUrls; i++) {
+        const declaredWebmUrls = new Set();
+        const maxElements = Math.min(videos.length, 100);
+        for (let i = 0; i < maxElements; i++) {
             const element = videos[i];
-            if (element.localName === 'video') addUrl(element.currentSrc, doc.baseURI);
-            addUrl(element.getAttribute('src'), doc.baseURI);
+            const type = (element.getAttribute('type') || '').split(';', 1)[0].trim().toLowerCase();
+            if (type === 'video/webm' && element.src) declaredWebmUrls.add(element.src);
+        }
+        for (let i = 0; i < maxElements && urls.length < maxUrls; i++) {
+            const element = videos[i];
+            if (element.localName === 'video' && !declaredWebmUrls.has(element.currentSrc)) {
+                addUrl(element.currentSrc, doc.baseURI);
+            }
+            if (!declaredWebmUrls.has(element.src)) addUrl(element.getAttribute('src'), doc.baseURI);
         }
 
         if (depth >= maxFrameDepth) return;
-        const frames = doc.querySelectorAll('iframe[src]');
+        const frames = doc.querySelectorAll('iframe[src], iframe[srcdoc]');
         for (let i = 0; i < frames.length && i < 20 && urls.length < maxUrls &&
                 documentsInspected < maxDocuments; i++) {
             const frame = frames[i];
-            if (frame.hasAttribute('sandbox') || frame.hasAttribute('srcdoc')) continue;
+            if (frame.hasAttribute('sandbox')) continue;
             try {
-                inspect(frame.contentDocument, depth + 1);
+                inspect(frame.contentDocument, depth + 1, frame.hasAttribute('srcdoc'));
             } catch (ignored) {
                 // The browser controls access to frame documents.
             }

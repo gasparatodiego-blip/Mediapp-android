@@ -3,6 +3,7 @@ package it.mediapp.android
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -70,6 +71,38 @@ class PlaybackTest {
             "https://mdn.github.io/learning-area/html/multimedia-and-embedding/" +
                 "video-and-audio-content/multiple-video-formats.html",
         )
+        assertVideoPlays()
+    }
+
+    @Test fun playsTheMdnInteractiveVideoFromItsRenderedFrame() {
+        val host = "interactive-examples.mdn.mozilla.net"
+        enterLink("https://$host/pages/tabbed/video.html")
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(hasText(label(R.string.detected_embed))).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(label(R.string.open_web_session)).performScrollTo().performClick()
+
+        val scanLabel = label(R.string.web_session_scan)
+        val readyToScan = hasText(scanLabel) and isEnabled()
+        val source = compose.activity.getString(R.string.source_option, 1, host)
+        val foundSource = hasText(source)
+        val noCandidates = hasText(label(R.string.web_session_no_candidates))
+
+        // The live example is mounted by the page's own JavaScript.
+        repeat(2) {
+            if (compose.onAllNodes(foundSource).fetchSemanticsNodes().isEmpty()) {
+                compose.waitUntil(timeoutMillis = 30_000) {
+                    compose.onAllNodes(readyToScan).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText(scanLabel).performClick()
+                compose.waitUntil(timeoutMillis = 15_000) {
+                    compose.onAllNodes(foundSource).fetchSemanticsNodes().isNotEmpty() ||
+                        compose.onAllNodes(noCandidates).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+        }
+
+        compose.onNodeWithText(source).performScrollTo().performClick()
         assertVideoPlays()
     }
 

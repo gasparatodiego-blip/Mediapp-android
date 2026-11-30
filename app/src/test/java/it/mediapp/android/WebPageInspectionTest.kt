@@ -1,11 +1,27 @@
 package it.mediapp.android
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebPageInspectionTest {
     private val page = "https://media.example.com/watch/page.html".toHttpUrl()
+
+    @Test fun suggestsInteractiveScanForInlineFramesWithoutTreatingEditorTextAsMedia() {
+        val html = """
+            <pre><code>&lt;video src="/example.mp4"&gt;&lt;/video&gt;</code></pre>
+            <iframe id="output"></iframe>
+        """.trimIndent()
+
+        assertTrue(extractVideoUrls(html, page).isEmpty())
+        assertTrue(hasInteractiveFrame(Jsoup.parse(html), page))
+        assertTrue(hasInteractiveFrame(Jsoup.parse("<iframe srcdoc='inline'></iframe>"), page))
+        assertFalse(hasInteractiveFrame(Jsoup.parse("<iframe sandbox srcdoc='isolated'></iframe>"), page))
+        assertFalse(hasInteractiveFrame(Jsoup.parse("<template><iframe></iframe></template>"), page))
+    }
 
     @Test fun resolvesSameOriginFramesAgainstActiveBaseInDocumentOrder() {
         val html = """
