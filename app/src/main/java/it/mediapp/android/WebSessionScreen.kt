@@ -67,8 +67,7 @@ internal const val WEB_SESSION_VIDEO_SAMPLER = VIDEO_DOM_SAMPLER_SCRIPT
 internal fun allowsWebSessionNavigation(initialPage: HttpUrl, destination: String): Boolean {
     if (!MediaUrlPolicy.allows(initialPage)) return false
     val target = MediaUrlPolicy.parse(destination.substringBefore('#')) ?: return false
-    return target.scheme == initialPage.scheme && target.host == initialPage.host &&
-        target.port == initialPage.port
+    return MediaUrlPolicy.sameOrigin(target, initialPage)
 }
 
 internal fun decodeWebSessionCandidates(raw: String?): List<HttpUrl> {

@@ -78,6 +78,21 @@ class WebPageInspectionTest {
         )
     }
 
+    @Test fun aRejectedBaseDoesNotAuthorizeRelativeVideoOrIframeReferences() {
+        val html = """
+            <head><base href="http://media.example.com/blocked/"></head>
+            <body>
+                <video src="relative.mp4"></video>
+                <video src="https://media.example.com/public.mp4"></video>
+                <iframe src="relative.html"></iframe>
+                <iframe src="https://media.example.com/public.html"></iframe>
+            </body>
+        """.trimIndent()
+
+        assertEquals(listOf("https://media.example.com/public.mp4".toHttpUrl()), extractVideoUrls(html, page))
+        assertEquals(listOf("https://media.example.com/public.html".toHttpUrl()), extractIframeUrls(html, page))
+    }
+
     @Test fun limitsUniqueFrameCandidatesAfterFilteringAndDeduplication() {
         val html = (1..8).joinToString("\n") { index ->
             """
