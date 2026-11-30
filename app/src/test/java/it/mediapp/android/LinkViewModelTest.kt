@@ -280,6 +280,24 @@ class LinkViewModelTest {
         assertEquals(0L, model.resumePosition(playback))
     }
 
+    @Test fun switchingVideosRetainsRecentPositionsAndEvictsTheOldest() {
+        val model = LinkViewModel(resolving { MediaResolution.Video(it, MediaFormat.MP4) })
+        fun open(index: Int): LinkState {
+            model.edit("https://example.com/video-$index.mp4")
+            model.analyze()
+            return model.state.value
+        }
+
+        for (index in 1..8) {
+            model.savePosition(open(index), (10_000 + index).toLong(), 90_000)
+        }
+        assertEquals(10_001L, model.resumePosition(open(1)))
+        model.savePosition(open(9), 10_009L, 90_000)
+        assertEquals(0L, model.resumePosition(open(1)))
+        assertEquals(10_002L, model.resumePosition(open(2)))
+        assertEquals(10_009L, model.resumePosition(open(9)))
+    }
+
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =
         object : MediaResolver {
             override suspend fun resolve(url: HttpUrl): MediaResolution = resolve.invoke(url)

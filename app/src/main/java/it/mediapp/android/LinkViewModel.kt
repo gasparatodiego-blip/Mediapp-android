@@ -32,13 +32,12 @@ internal class LinkViewModel(
     private val mutableState = MutableStateFlow(LinkState())
     val state = mutableState.asStateFlow()
     private var analysis: Job? = null
-    private data class PlaybackBookmark(
+    private data class PlaybackBookmarkKey(
         val source: HttpUrl,
         val format: MediaFormat,
-        val positionMs: Long,
     )
 
-    private var resume: PlaybackBookmark? = null
+    private val resumePositions = linkedMapOf<PlaybackBookmarkKey, Long>()
 
     fun edit(input: String) {
         analysis?.cancel()
@@ -107,7 +106,7 @@ internal class LinkViewModel(
     fun resumePosition(playback: LinkState): Long {
         val video = playback.video ?: return 0L
         val source = playback.playbackSource ?: return 0L
-        return resume?.takeIf { it.source == source && it.format == video.format }?.positionMs ?: 0L
+        return resumePositions[PlaybackBookmarkKey(source, video.format)] ?: 0L
     }
 
     fun savePosition(playback: LinkState, positionMs: Long, durationMs: Long) {
@@ -117,7 +116,12 @@ internal class LinkViewModel(
         if (durationMs <= 0 || current.analyzing || current.error == LinkError.Playback || current.retryUrl != null) return
         if (current.video != null && current.video !== video) return
         val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
-        resume = PlaybackBookmark(source, video.format, position)
+        val key = PlaybackBookmarkKey(source, video.format)
+        resumePositions.remove(key)
+        if (position > 0L) resumePositions[key] = position
+        if (resumePositions.size > MAX_RESUME_POSITIONS) {
+            resumePositions.remove(resumePositions.keys.first())
+        }
     }
 
     fun cancel() = edit(mutableState.value.input)
@@ -150,3 +154,5 @@ internal class LinkViewModel(
         MediaResolution.Blocked -> LinkState(input, error = LinkError.Blocked)
     }
 }
+
+private const val MAX_RESUME_POSITIONS = 8
