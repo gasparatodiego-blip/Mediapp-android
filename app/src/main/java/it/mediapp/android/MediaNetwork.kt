@@ -32,6 +32,12 @@ internal object MediaUrlPolicy {
             host.toInetLiteralOrNull()?.let(::isPublic) != false
     }
 
+    fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =
+        first.scheme == second.scheme && first.host == second.host && first.port == second.port
+
+    fun resolveReference(base: HttpUrl?, reference: String): HttpUrl? =
+        if (base == null) parse(reference) else redirect(base, reference)
+
     fun redirect(from: HttpUrl, location: String): HttpUrl? {
         val reference = runCatching { URI(location) }.getOrNull() ?: return null
         if (reference.isOpaque || reference.rawAuthority?.contains('@') == true ||

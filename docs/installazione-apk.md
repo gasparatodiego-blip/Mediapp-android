@@ -1,0 +1,42 @@
+# Installare l’APK di prova su Samsung Galaxy
+
+Scarica l’artifact **mediapp-debug** da GitHub Actions con un account che può accedere al repository. Estrai `app-debug.apk` dallo ZIP e apri il file estratto. Il pacchetto contiene l’app completa e richiede Android 8.0 o successivo. [Artifact Fase 1 verificato](https://github.com/gasparatodiego-blip/Mediapp-android/actions/runs/46285114119/artifacts/15319603890)
+
+| Segnale | Verifica |
+| --- | --- |
+| Il download termina in `.zip` oppure si apre come archivio | Estrai il file `app-debug.apk`. Verifica l’integrità del file prima di aprirlo. |
+| Il telefono indica che la sorgente di installazione è bloccata | Controlla il messaggio esatto. Samsung One UI può limitare le installazioni da browser o gestore file e il Blocco automatico può rifiutare APK fuori dagli store. Un blocco gestito da un amministratore richiede un canale di distribuzione approvato. |
+| Il telefono indica che il pacchetto è in conflitto o l’aggiornamento non è compatibile | Verifica se Mediapp è già installata. Due APK debug generati su runner diversi possono avere firme differenti. Android richiede la chiave di firma compatibile per aggiornare lo stesso pacchetto. Per mantenere i dati, serve un APK firmato con la chiave compatibile. Disinstallare la copia di prova elimina i suoi dati. |
+| Il telefono indica che l’app è incompatibile | Verifica modello, versione Android e ABI rispetto al pacchetto. L’APK Fase 1 verificato include `arm64-v8a`, `armeabi-v7a`, `x86` e `x86_64`. |
+
+Riferimenti. [Samsung e Blocco automatico](https://www.samsung.com/it/support/mobile-devices/come-proteggere-il-dispositivo-galaxy-con-la-nuova-funzione-blocco-automatico/) · [Firma delle app Android](https://developer.android.com/studio/publish/app-signing)
+
+## Verifica su computer
+
+Con Android SDK Build Tools 35.0.0 e `ANDROID_HOME` impostato, esegui dalla radice del repository il controllo di firma, allineamento e metadati. Lo script calcola anche l’hash SHA-256 del file scaricato.
+
+```sh
+./scripts/verify-debug-apk.sh app-debug.apk
+```
+
+Per il solo APK Fase 1 del [run verificato](https://github.com/gasparatodiego-blip/Mediapp-android/actions/runs/46285114119), il file ha SHA-256 `4756f13111631e4b3dbaaf7b336a9501a3e5ca5dae7fb6805014f7dab24ef07b`. Il pacchetto è `it.mediapp.android` e l’impronta SHA-256 del certificato debug è `05d95e6ed6c24c9c80e9c6545a156187adff48bf713ace7b24d5fab3b99dad5c`. Per una build diversa verifica i valori del relativo artifact. [apksigner](https://developer.android.com/tools/apksigner) · [zipalign](https://developer.android.com/tools/zipalign)
+
+Su un dispositivo di prova già configurato per ADB, il comando d’installazione restituisce un errore più specifico del messaggio grafico. `-r` chiede ad Android di mantenere i dati di un’installazione esistente e l’operazione si ferma se la firma è incompatibile.
+
+```sh
+adb shell getprop ro.product.model
+adb shell getprop ro.build.version.release
+adb shell getprop ro.product.cpu.abilist
+adb shell pm path it.mediapp.android
+adb install -r app-debug.apk
+```
+
+Per una diagnosi servono modello, versione Android e One UI, messaggio completo e indicazione di un’eventuale installazione precedente. È sufficiente condividere queste informazioni e l’eventuale codice di errore ADB. [Comandi ADB](https://developer.android.com/tools/adb)
+
+## Aggiornamenti di prova con firma stabile
+
+Per distribuire a uno stesso gruppo privato più versioni di prova, usa un keystore dedicato e riutilizza la stessa chiave per tutti i suoi APK. In un ambiente di build fidato, configura le variabili `MEDIAPP_DEBUG_KEYSTORE` con il percorso assoluto del keystore, `MEDIAPP_DEBUG_KEY_ALIAS` con l’alias, `MEDIAPP_DEBUG_STORE_PASSWORD` e `MEDIAPP_DEBUG_KEY_PASSWORD` con le rispettive password. Esegui `./gradlew --no-daemon assembleDebug` e controlla l’impronta del certificato prima di consegnare il file. La build usa la firma debug predefinita quando tutte e quattro le variabili sono assenti. Una configurazione parziale ferma la build.
+
+Conserva chiave e password fuori dal repository. Per usare la firma stabile in CI, affida i segreti a un ambiente di distribuzione privato e ristretto a codice già revisionato. Le build delle pull request possono continuare a usare la firma debug generata dal runner.
+
+Un APK con il nuovo certificato può aggiornare soltanto installazioni con una firma compatibile. Se il certificato della copia precedente è diverso, la prima installazione della serie privata richiede la chiave precedente oppure la rimozione consapevole dell’app di prova con i suoi dati. [Firma delle app Android](https://developer.android.com/studio/publish/app-signing)

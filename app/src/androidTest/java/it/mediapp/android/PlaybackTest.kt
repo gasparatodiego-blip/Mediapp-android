@@ -2,13 +2,18 @@ package it.mediapp.android
 
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,10 +30,112 @@ class PlaybackTest {
 
     @Test fun playsAnAuthorizedHttpsMp4() {
         enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
+        assertVideoPlays()
+    }
+
+    @Test fun retainsPlayerWhenEnteringAndLeavingFullscreen() {
+        enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
+        assertVideoPlays()
+        val originalView = compose.runOnUiThread {
+            requireNotNull(findPlayer(compose.activity.window.decorView))
+        }
+        val originalPlayer = compose.runOnUiThread { requireNotNull(originalView.player) }
+        val originalPosition = compose.runOnUiThread {
+            originalPlayer.pause()
+            originalPlayer.currentPosition
+        }
+
+        compose.onNodeWithText(label(R.string.enter_fullscreen)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.exit_fullscreen)).assertExists()
+        compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
+        compose.runOnUiThread {
+            val fullscreenView = findPlayer(compose.activity.window.decorView)
+            assertSame(originalView, fullscreenView)
+            assertSame(originalPlayer, fullscreenView?.player)
+            assertTrue(originalPlayer.currentPosition >= originalPosition)
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+        }
+
+        compose.onNodeWithText(label(R.string.enter_fullscreen)).assertExists()
+        compose.onNodeWithText(label(R.string.video_url)).assertExists()
+        compose.runOnUiThread {
+            val inlineView = findPlayer(compose.activity.window.decorView)
+            assertSame(originalView, inlineView)
+            assertSame(originalPlayer, inlineView?.player)
+            assertTrue(originalPlayer.currentPosition >= originalPosition)
+        }
+    }
+
+    @Test fun playsAnMp4FromAnAuthorizedHtmlPage() {
+        enterLink(
+            "https://mdn.github.io/learning-area/html/multimedia-and-embedding/" +
+                "video-and-audio-content/multiple-video-formats.html",
+        )
+        assertVideoPlays()
+    }
+
+    @Test fun playsTheMdnInteractiveVideoFromItsRenderedFrame() {
+        val host = "interactive-examples.mdn.mozilla.net"
+        enterLink("https://$host/pages/tabbed/video.html")
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(hasText(label(R.string.detected_embed))).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(label(R.string.open_web_session)).performScrollTo().performClick()
+
+        val scanLabel = label(R.string.web_session_scan)
+        val readyToScan = hasText(scanLabel) and isEnabled()
+        val source = compose.activity.getString(R.string.source_option, 1, host)
+        val foundSource = hasText(source)
+        val noCandidates = hasText(label(R.string.web_session_no_candidates))
+
+        // The live example is mounted by the page's own JavaScript.
+        repeat(2) {
+            if (compose.onAllNodes(foundSource).fetchSemanticsNodes().isEmpty()) {
+                compose.waitUntil(timeoutMillis = 30_000) {
+                    compose.onAllNodes(readyToScan).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText(scanLabel).performClick()
+                compose.waitUntil(timeoutMillis = 15_000) {
+                    compose.onAllNodes(foundSource).fetchSemanticsNodes().isNotEmpty() ||
+                        compose.onAllNodes(noCandidates).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+        }
+
+        compose.onNodeWithText(source).performScrollTo().performClick()
+        assertVideoPlays()
+    }
+
+    @Test fun selectsAnMp4FromTheWetMultimediaDemo() {
+        enterLink(
+            "https://wet-boew.github.io/gcweb-compiled-demos/" +
+                "wetboew-demos/multimedia/multimedia-en.html",
+        )
+        val host = "wet-boew.github.io"
+        val second = hasText(compose.activity.getString(R.string.source_option, 2, host))
+        val first = compose.onNodeWithText(compose.activity.getString(R.string.source_option, 1, host))
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(second).fetchSemanticsNodes().isNotEmpty()
+        }
+        first.performScrollTo().performClick()
+        assertVideoPlays()
+    }
+
+    @Test fun playsAnAuthorizedHlsVod() {
+        enterLink("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8")
+        assertVideoPlays(minimumPositionMs = 2_000)
+    }
+
+    @Test fun playsAnAuthorizedDashVod() {
+        enterLink("https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd")
+        assertVideoPlays(minimumPositionMs = 2_000)
+    }
+
+    private fun assertVideoPlays(minimumPositionMs: Long = 500) {
         compose.waitUntil(timeoutMillis = 60_000) {
             compose.runOnUiThread {
                 val player = findPlayer(compose.activity.window.decorView)?.player
-                player != null && player.videoSize.width > 0 && player.currentPosition > 500
+                player != null && player.videoSize.width > 0 && player.currentPosition >= minimumPositionMs
             }
         }
     }

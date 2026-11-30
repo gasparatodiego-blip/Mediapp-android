@@ -1,0 +1,50 @@
+package it.mediapp.android
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HomeScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun opensLibraryAndSourcesAndReturnsToTheLinkField() {
+        linkField().assertIsDisplayed()
+
+        section(R.string.home_tab_library).performClick()
+        compose.onNode(hasSetTextAction() and hasText(label(R.string.home_search))).assertIsDisplayed()
+
+        section(R.string.home_tab_sources).performClick()
+        compose.onNode(hasSetTextAction() and hasText(label(R.string.home_source_url))).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.home_no_sources)).assertExists()
+        compose.onNodeWithText(label(R.string.home_scan_sources)).assertIsNotEnabled()
+
+        section(R.string.home_tab_start).performClick()
+        linkField().assertIsDisplayed()
+    }
+
+    @Test fun analyzesTheHomeLinkOnTheFirstTap() {
+        val input = "http://example.com/video.mp4"
+        linkField().performTextInput(input)
+        compose.onNodeWithText(label(R.string.analyze)).performClick()
+
+        compose.onNodeWithText(label(R.string.error_invalid)).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText(input)).assertExists()
+    }
+
+    private fun linkField() = compose.onNode(hasSetTextAction() and hasText(label(R.string.video_url)))
+
+    private fun section(id: Int) = compose.onNode(hasClickAction() and hasText(label(id)))
+
+    private fun label(id: Int): String = compose.activity.getString(id)
+}
