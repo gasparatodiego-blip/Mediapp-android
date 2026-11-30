@@ -2,7 +2,7 @@ package it.mediapp.android
 
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -54,7 +54,7 @@ class AdaptiveMediaTest {
         }
     }
 
-    @Test fun probesPartialDashResponseAndKeepsItsFinalUrl() = runTest {
+    @Test fun probesPartialDashResponseAndKeepsItsFinalUrl() = runBlocking {
         val entry = "https://example.com/watch".toHttpUrl()
         val destination = "https://example.org/asset".toHttpUrl()
         val manifest = """<?xml version="1.0"?><MPD type="static"><Period /></MPD>"""
@@ -78,7 +78,7 @@ class AdaptiveMediaTest {
         assertEquals(destination, result.url)
     }
 
-    @Test fun rateLimitedMediaProbeDoesNotImmediatelyFetchThePageAgain() = runTest {
+    @Test fun rateLimitedMediaProbeDoesNotImmediatelyFetchThePageAgain() = runBlocking {
         val requests = AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             requests.incrementAndGet()
