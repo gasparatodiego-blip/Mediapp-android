@@ -1,5 +1,13 @@
 package it.mediapp.android
 
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,6 +37,30 @@ class AdaptiveMediaTest {
         for (xml in listOf("<?xml versio", "<?xml version=\"1.0\"?><Error/>", "<MPD-like/>", "<!-- <MPD>")) {
             assertNull(identifyFormat(xml.toByteArray(), "application/dash+xml"))
         }
+    }
+
+    @Test fun probesPartialDashResponseAndKeepsItsFinalUrl() = runTest {
+        val entry = "https://example.com/watch".toHttpUrl()
+        val destination = "https://example.org/asset".toHttpUrl()
+        val manifest = """<?xml version="1.0"?><MPD type="static"><Period /></MPD>"""
+        val observedRange = AtomicReference<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            observedRange.set(request.header("Range"))
+            Response.Builder()
+                .request(request.newBuilder().url(destination).build())
+                .protocol(Protocol.HTTP_1_1)
+                .code(206)
+                .message("Partial Content")
+                .header("Content-Range", "bytes 0-${manifest.length - 1}/${manifest.length}")
+                .body(manifest.toResponseBody("application/xml".toMediaType()))
+                .build()
+        }.build()
+
+        val result = DirectMediaResolver(client).resolve(entry) as MediaResolution.Video
+        assertEquals("bytes=0-2047", observedRange.get())
+        assertEquals(MediaFormat.DASH, result.format)
+        assertEquals(destination, result.url)
     }
 
     @Test fun blocksProtectedHlsIncludingProtectionOnChildPlaylists() {
