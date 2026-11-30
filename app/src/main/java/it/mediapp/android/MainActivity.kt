@@ -79,11 +79,13 @@ import okhttp3.OkHttpClient
 @androidx.annotation.OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
     private val client by lazy(::mediaClient)
+    private val directResolver by lazy { DirectMediaResolver(client) }
+    private val mediaResolver by lazy { HtmlMediaResolver(client, directResolver) }
+    private val sourceScanner by lazy { SourceScanner(mediaResolver) }
     private val model by lazy {
         val factory = viewModelFactory {
             initializer {
-                val direct = DirectMediaResolver(client)
-                LinkViewModel(HtmlMediaResolver(client, direct), direct)
+                LinkViewModel(mediaResolver, directResolver)
             }
         }
         ViewModelProvider(this, factory)[LinkViewModel::class.java]
@@ -107,6 +109,21 @@ class MainActivity : ComponentActivity() {
                     val state by model.state.collectAsStateWithLifecycle()
                     val homeState = rememberSaveableStateHolder()
                     var showLink by rememberSaveable { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
+                    val sources by library.sources.collectAsStateWithLifecycle()
+                    var scanRequested by remember { mutableStateOf(false) }
+                    var scanResults by remember(sources) { mutableStateOf(emptyList<SourceScanResult>()) }
+                    LaunchedEffect(scanRequested, sources) {
+                        if (scanRequested) {
+                            scanResults = sourceScanner.scan(sources)
+                            scanRequested = false
+                        }
+                    }
+                    val openLink: (String) -> Unit = { url ->
+                        scanRequested = false
+                        model.edit(url)
+                        showLink = true
+                        model.analyze()
+                    }
                     if (showLink) {
                         val goHome = {
                             model.edit("")
@@ -116,19 +133,25 @@ class MainActivity : ComponentActivity() {
                         LinkScreen(state, model, client, window, goHome, library::record)
                     } else {
                         val entries by library.entries.collectAsStateWithLifecycle()
-                        val sources by library.sources.collectAsStateWithLifecycle()
                         homeState.SaveableStateProvider("home") {
                             HomeScreen(
                                 library = entries,
                                 sources = sources,
-                                onOpenLink = { url ->
-                                    model.edit(url)
-                                    showLink = true
-                                    model.analyze()
-                                },
+                                scanResults = scanResults,
+                                scanning = scanRequested,
+                                onScan = { scanRequested = true },
+                                onOpenScanResult = { openLink(it.source.url) },
+                                onOpenLink = openLink,
                                 onToggleFavorite = library::toggleFavorite,
-                                onAddSource = library::addSource,
-                                onRemoveSource = library::removeSource,
+                                onAddSource = { url ->
+                                    library.addSource(url).also { added ->
+                                        if (added) scanRequested = false
+                                    }
+                                },
+                                onRemoveSource = { url ->
+                                    scanRequested = false
+                                    library.removeSource(url)
+                                },
                             )
                         }
                     }

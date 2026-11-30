@@ -1,6 +1,7 @@
 package it.mediapp.android
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -25,6 +26,8 @@ class HomeScreenTest {
 
         section(R.string.home_tab_sources).performClick()
         compose.onNode(hasSetTextAction() and hasText(label(R.string.home_source_url))).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.home_no_sources)).assertExists()
+        compose.onNodeWithText(label(R.string.home_scan_sources)).assertIsNotEnabled()
 
         section(R.string.home_tab_start).performClick()
         linkField().assertIsDisplayed()

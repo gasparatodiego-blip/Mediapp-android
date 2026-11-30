@@ -57,3 +57,7 @@ Media3 gestisce il cambio di uscita audio con `setHandleAudioBecomingNoisy`. All
 ## Home, libreria e sorgenti
 
 La Home usa Material 3 di Jetpack Compose. La libreria, i preferiti e le sorgenti sono locali al dispositivo. La cronologia registra l’URL inserito quando inizia la riproduzione. I link con parametri di query e le destinazioni risolte dopo redirect non vengono salvati. La ricerca filtra i titoli e i link salvati. Le sorgenti sono pagine HTTPS che l’utente può aprire e analizzare con il flusso esistente. [Material 3 per Compose](https://developer.android.com/develop/ui/compose/designsystems/material3) · [Licenza AndroidX](https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt)
+
+## Scansione delle sorgenti configurate
+
+Dalla scheda Sorgenti l’utente può avviare la scansione delle pagine HTTPS che ha salvato. Mediapp riusa il resolver per rilevare video diretti, candidati HTML e pagine interattive. La scansione usa al massimo tre analisi contemporanee e mostra gli esiti nell’ordine delle sorgenti salvate. Aprire un esito positivo avvia l’analisi normale, così eventuali URL temporanei vengono risolti di nuovo al momento della riproduzione. Le pagine che richiedono JavaScript restano nel flusso interattivo. La scansione non percorre link ulteriori né interroga cataloghi di terzi.
