@@ -26,3 +26,7 @@ L’APK `Mediapp-0.1.0-8519c24-debug.apk` include Home, libreria, correzione MDN
 ## Scansione delle sorgenti configurate
 
 `Mediapp-0.1.0-3886323-debug.apk` include **Sorgenti → Scansiona sorgenti**. Build debug, lint, 62 test JVM, firma e allineamento verificati. Compilati i test strumentali, da eseguire su Android.
+
+## Candidato MVP Samsung, 2 dicembre 2026
+
+Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**. Android 8.0 o successivo. Apri il file da **Archivio → Download**. Build, lint, 63 test JVM, firma e allineamento verificati. Il collaudo su Samsung resta da eseguire.
