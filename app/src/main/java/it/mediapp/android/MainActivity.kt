@@ -373,6 +373,10 @@ private fun VideoPlayer(
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) onPosition(player.currentPosition, player.duration)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 onPosition(player.currentPosition, player.duration)
                 onError(error)
