@@ -18,3 +18,7 @@ L’APK `Mediapp-0.1.0-9cabc4b-debug.apk` include il rilevamento nei frame `srcd
 ## Home e libreria
 
 L’APK `Mediapp-0.1.0-7962967-debug.apk` include la Home scura, ricerca locale, cronologia, preferiti e sorgenti HTTPS configurabili della [PR #32](https://github.com/gasparatodiego-blip/Mediapp-android/pull/32). Build, lint, 50 test JVM, firma e allineamento verificati. Compilati i test strumentali. L’installazione e il collaudo su Samsung restano da eseguire per questa revisione.
+
+## Revisione dopo l’audit open source
+
+L’APK `Mediapp-0.1.0-8519c24-debug.apk` include Home, libreria, correzione MDN, miglioramenti del player e risoluzione degli URL condivisa. Build, lint, 53 test JVM, firma e allineamento superati. L’installazione e i test Android su questa revisione restano da eseguire.
