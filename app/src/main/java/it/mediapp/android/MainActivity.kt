@@ -347,6 +347,11 @@ private fun VideoPlayer(
             if (initialPositionMs > 0) seekTo(initialPositionMs)
         }
     }
+    fun savePosition() {
+        if (player.playbackState != Player.STATE_ENDED) {
+            onPosition(player.currentPosition, player.duration)
+        }
+    }
     var qualityLevels by remember(player) { mutableStateOf(emptyList<Int>()) }
     var isPlaying by remember(player) { mutableStateOf(false) }
     var isBuffering by remember(player) { mutableStateOf(false) }
@@ -355,7 +360,7 @@ private fun VideoPlayer(
         if (!isPlaying) return@LaunchedEffect
         while (true) {
             delay(2_000)
-            onPosition(player.currentPosition, player.duration)
+            savePosition()
         }
     }
     LaunchedEffect(player, isBuffering) {
@@ -376,7 +381,7 @@ private fun VideoPlayer(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady) onPosition(player.currentPosition, player.duration)
+                if (!playWhenReady) savePosition()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -386,7 +391,7 @@ private fun VideoPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                onPosition(player.currentPosition, player.duration)
+                savePosition()
                 onError(error)
             }
 
@@ -408,7 +413,7 @@ private fun VideoPlayer(
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
-                onPosition(player.currentPosition, player.duration)
+                savePosition()
                 player.pause()
             }
         }
@@ -419,7 +424,7 @@ private fun VideoPlayer(
         onDispose {
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
-            if (player.playbackState != Player.STATE_ENDED) onPosition(player.currentPosition, player.duration)
+            savePosition()
             player.release()
         }
     }
