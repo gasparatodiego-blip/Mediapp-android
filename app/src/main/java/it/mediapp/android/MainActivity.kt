@@ -377,6 +377,12 @@ private fun VideoPlayer(
                 if (!playWhenReady) onPosition(player.currentPosition, player.duration)
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    onPosition(player.duration, player.duration)
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 onPosition(player.currentPosition, player.duration)
                 onError(error)
