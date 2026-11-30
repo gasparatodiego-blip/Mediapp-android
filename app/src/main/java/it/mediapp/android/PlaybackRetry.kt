@@ -3,6 +3,7 @@ package it.mediapp.android
 import java.io.EOFException
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Duration
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -43,7 +44,8 @@ internal fun playbackRetryDelayMs(error: Throwable, errorCount: Int): Long? {
     }
 
     return delayMs.takeIf {
-        causes.any { it is SocketTimeoutException || it is SocketException || it is EOFException }
+        causes.any { it is SocketTimeoutException || it is SocketException ||
+            it is UnknownHostException || it is EOFException }
     }
 }
 

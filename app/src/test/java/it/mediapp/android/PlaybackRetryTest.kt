@@ -3,6 +3,7 @@ package it.mediapp.android
 import java.io.EOFException
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Instant
 import javax.net.ssl.SSLException
 import androidx.media3.common.ParserException
@@ -15,6 +16,13 @@ import org.junit.Test
 class PlaybackRetryTest {
     @Test fun retriesTransientFailuresTwice() {
         val failure = IOException(SocketTimeoutException())
+        assertEquals(1_000L, playbackRetryDelayMs(failure, 1))
+        assertEquals(2_000L, playbackRetryDelayMs(failure, 2))
+        assertNull(playbackRetryDelayMs(failure, 3))
+    }
+
+    @Test fun retriesDnsFailuresWithinTheExistingBudget() {
+        val failure = IOException(UnknownHostException())
         assertEquals(1_000L, playbackRetryDelayMs(failure, 1))
         assertEquals(2_000L, playbackRetryDelayMs(failure, 2))
         assertNull(playbackRetryDelayMs(failure, 3))
