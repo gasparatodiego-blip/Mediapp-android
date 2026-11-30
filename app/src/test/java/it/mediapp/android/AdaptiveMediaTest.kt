@@ -2,7 +2,7 @@ package it.mediapp.android
 
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -33,6 +33,14 @@ class AdaptiveMediaTest {
         assertNull(identifyFormat("#EXTM3U <html>\n".toByteArray(), "application/vnd.apple.mpegurl"))
     }
 
+    @Test fun recognizesMpegUrlMimeInADeclaredHtmlSourceAndTheMediaProbe() {
+        val page = "https://example.com/watch".toHttpUrl()
+        val html = """<video><source src="/playlist" type="application/mpegurl"></video>"""
+        assertEquals(listOf("https://example.com/playlist".toHttpUrl()), extractVideoUrls(html, page))
+        assertEquals(MediaFormat.HLS, identifyFormat("#EXTM3U\n".toByteArray(), "application/mpegurl"))
+        assertNull(identifyFormat("<html>".toByteArray(), "application/mpegurl"))
+    }
+
     @Test fun identifiesDashRootAfterXmlDeclarationAndComments() {
         val manifest = "\uFEFF<?xml version=\"1.0\"?>\n<!-- generated -->\n<!-- example -->\n<MPD type=\"static\">"
         for (mime in listOf("application/dash+xml", "application/xml", "text/xml", "application/octet-stream", null)) {
@@ -46,7 +54,7 @@ class AdaptiveMediaTest {
         }
     }
 
-    @Test fun probesPartialDashResponseAndKeepsItsFinalUrl() = runTest {
+    @Test fun probesPartialDashResponseAndKeepsItsFinalUrl() = runBlocking {
         val entry = "https://example.com/watch".toHttpUrl()
         val destination = "https://example.org/asset".toHttpUrl()
         val manifest = """<?xml version="1.0"?><MPD type="static"><Period /></MPD>"""
@@ -70,7 +78,7 @@ class AdaptiveMediaTest {
         assertEquals(destination, result.url)
     }
 
-    @Test fun rateLimitedMediaProbeDoesNotImmediatelyFetchThePageAgain() = runTest {
+    @Test fun rateLimitedMediaProbeDoesNotImmediatelyFetchThePageAgain() = runBlocking {
         val requests = AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             requests.incrementAndGet()
