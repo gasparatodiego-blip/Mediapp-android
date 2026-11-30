@@ -13,10 +13,22 @@ class AdaptiveMediaTest {
             identifyFormat(byteArrayOf(0, 0, 0, 24) + "ftypmp42".toByteArray(), "video/mp4"),
         )
         assertEquals(MediaFormat.HLS, identifyFormat("\uFEFF#EXTM3U\n".toByteArray(), "audio/mpegurl"))
-        assertEquals(MediaFormat.DASH, identifyFormat("<?xml versio".toByteArray(), "application/dash+xml"))
         assertEquals(MediaFormat.DASH, identifyFormat("<MPD type=\"s".toByteArray(), "application/xml"))
         assertNull(identifyFormat("<html><body>".toByteArray(), "application/dash+xml"))
         assertNull(identifyFormat("#EXTM3U\n#EXT".toByteArray(), "text/html"))
+    }
+
+    @Test fun identifiesDashRootAfterXmlDeclarationAndComments() {
+        val manifest = "\uFEFF<?xml version=\"1.0\"?>\n<!-- generated -->\n<!-- example -->\n<MPD type=\"static\">"
+        for (mime in listOf("application/dash+xml", "application/xml", "text/xml", "application/octet-stream", null)) {
+            assertEquals(MediaFormat.DASH, identifyFormat(manifest.toByteArray(), mime))
+        }
+    }
+
+    @Test fun rejectsOtherXmlEvenWhenAdvertisedAsDash() {
+        for (xml in listOf("<?xml versio", "<?xml version=\"1.0\"?><Error/>", "<MPD-like/>", "<!-- <MPD>")) {
+            assertNull(identifyFormat(xml.toByteArray(), "application/dash+xml"))
+        }
     }
 
     @Test fun blocksProtectedHlsIncludingProtectionOnChildPlaylists() {

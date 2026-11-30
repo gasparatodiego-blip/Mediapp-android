@@ -22,6 +22,7 @@ internal class LinkState(
     val title: String? = null,
     val hasEmbeddedContent: Boolean = false,
     val retryUrl: HttpUrl? = null,
+    val playbackSource: HttpUrl? = null,
 )
 
 internal class LinkViewModel(
@@ -48,14 +49,10 @@ internal class LinkViewModel(
         }
         mutableState.value = LinkState(input, analyzing = true)
         analysis = viewModelScope.launch {
-            val result = resolver.resolve(url)
-            val discovery = result as? MediaResolution.Candidates
-            val singleSource = discovery?.urls?.singleOrNull()
-            mutableState.value = if (singleSource == null) {
-                result.toState(input)
-            } else {
-                directResolver.resolve(singleSource).toState(input, discovery?.title)
-            }
+            val discovery = resolver.resolve(url).toState(input, url)
+            mutableState.value = discovery.candidates.singleOrNull()?.let {
+                resolveCandidate(it, discovery)
+            } ?: discovery
         }
     }
 
@@ -75,15 +72,20 @@ internal class LinkViewModel(
     private fun verifyCandidate(url: HttpUrl, state: LinkState) {
         mutableState.value = LinkState(state.input, analyzing = true, title = state.title)
         analysis = viewModelScope.launch {
-            val result = directResolver.resolve(url).toState(state.input, state.title)
-            mutableState.value = LinkState(
-                state.input,
-                video = result.video,
-                error = result.error,
-                candidates = state.candidates,
-                title = state.title,
-            )
+            mutableState.value = resolveCandidate(url, state)
         }
+    }
+
+    private suspend fun resolveCandidate(url: HttpUrl, state: LinkState): LinkState {
+        val result = directResolver.resolve(url).toState(state.input, url)
+        return LinkState(
+            state.input,
+            video = result.video,
+            error = result.error,
+            candidates = state.candidates,
+            title = state.title,
+            playbackSource = result.playbackSource,
+        )
     }
 
     fun acceptWebCandidates(urls: List<HttpUrl>, pageTitle: String? = null) {
@@ -114,13 +116,13 @@ internal class LinkViewModel(
                 error = LinkError.Playback,
                 candidates = state.candidates,
                 title = state.title,
-                retryUrl = video.url.takeIf { retryAvailable },
+                retryUrl = state.playbackSource.takeIf { retryAvailable },
             )
         }
     }
 
-    private fun MediaResolution.toState(input: String, title: String? = null): LinkState = when (this) {
-        is MediaResolution.Video -> LinkState(input, video = this, title = title)
+    private fun MediaResolution.toState(input: String, sourceUrl: HttpUrl): LinkState = when (this) {
+        is MediaResolution.Video -> LinkState(input, video = this, playbackSource = sourceUrl)
         is MediaResolution.Candidates -> LinkState(input, candidates = urls, title = this.title)
         is MediaResolution.Page -> LinkState(
             input,

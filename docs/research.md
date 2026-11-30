@@ -26,6 +26,8 @@ Le date UTC si riferiscono all’ultimo commit osservato sul ramo predefinito. L
 
 ## Profili adattivi Media3
 
+Il probe HTTP cerca l’elemento radice `MPD` in un prefisso limitato anche quando il server usa un MIME XML generico. La verifica del manifest e delle segnalazioni di protezione resta nel percorso di riproduzione. Sorgenti con un preambolo oltre il limite o con XML in una codifica diversa da UTF-8 possono richiedere un altro percorso. [DASH in Media3](https://developer.android.com/media/media3/exoplayer/dash)
+
 Media3 distribuisce i moduli HLS e DASH con la stessa licenza Apache 2.0 del player. Le due factory condividono il client HTTPS anche quando il manifest dichiara più host. La prima implementazione copre HLS con playlist video on demand concluse e DASH con manifest statici. Le playlist HLS con chiavi attive e i manifest DASH con segnalazioni di protezione vengono esclusi prima della riproduzione. Le fixture pubbliche di Big Buck Bunny permettono di verificare il percorso compatibile su un dispositivo di test. [HLS Media3](https://developer.android.com/media/media3/exoplayer/hls) · [DASH Media3](https://developer.android.com/media/media3/exoplayer/dash) · [Licenza Big Buck Bunny](https://peach.blender.org/about/)
 
 ## Integrazioni facoltative
