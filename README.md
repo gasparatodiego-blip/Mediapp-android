@@ -22,3 +22,7 @@ L’APK `Mediapp-0.1.0-7962967-debug.apk` include la Home scura, ricerca locale,
 ## Revisione dopo l’audit open source
 
 L’APK `Mediapp-0.1.0-8519c24-debug.apk` include Home, libreria, correzione MDN, miglioramenti del player e risoluzione degli URL condivisa. Build, lint, 53 test JVM, firma e allineamento superati. L’installazione e i test Android su questa revisione restano da eseguire.
+
+## Scansione delle sorgenti configurate
+
+`Mediapp-0.1.0-3886323-debug.apk` include **Sorgenti → Scansiona sorgenti**. Build debug, lint, 62 test JVM, firma e allineamento verificati. Compilati i test strumentali, da eseguire su Android.
