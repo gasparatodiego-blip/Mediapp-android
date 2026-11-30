@@ -54,7 +54,8 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
         if (error is BlockedMediaRequest) MediaResolution.Blocked else MediaResolution.NetworkError
 }
 
-private const val PROBE_BYTES = 12L
+private const val PROBE_BYTES = 2_048L
+private const val MP4_SIGNATURE_BYTES = 12
 private val GENERIC_MEDIA_TYPES = setOf("application/octet-stream", "binary/octet-stream")
 private val MP4_TYPES = setOf("video/mp4", "application/mp4") + GENERIC_MEDIA_TYPES
 private val HLS_TYPES = setOf(
@@ -66,16 +67,28 @@ private val DASH_TYPES = setOf("application/dash+xml", "application/xml", "text/
 /** The bounded network probe classifies candidates. Media3 still verifies and parses each manifest. */
 internal fun identifyFormat(prefix: ByteArray, contentType: String?): MediaFormat? {
     val mime = contentType?.substringBefore(';')?.trim()?.lowercase()
-    if ((mime == null || mime in MP4_TYPES) && prefix.size >= PROBE_BYTES &&
+    if ((mime == null || mime in MP4_TYPES) && prefix.size >= MP4_SIGNATURE_BYTES &&
         String(prefix, 4, 4, Charsets.US_ASCII) == "ftyp"
     ) return MediaFormat.MP4
 
     val header = prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
     if ((mime == null || mime in HLS_TYPES) && header.startsWith("#EXTM3U")) return MediaFormat.HLS
-    val mpdRoot = header.startsWith("<MPD ") || header.startsWith("<MPD>") ||
-        header.startsWith("<MPD\n") || header.startsWith("<MPD\r") || header.startsWith("<MPD\t")
-    if ((mime == null || mime in DASH_TYPES) &&
-        (mpdRoot || mime == "application/dash+xml" && header.startsWith("<?xml"))
-    ) return MediaFormat.DASH
+    if ((mime == null || mime in DASH_TYPES) && hasDashRoot(header)) return MediaFormat.DASH
     return null
+}
+
+private fun hasDashRoot(header: String): Boolean {
+    var root = header
+    if (root.startsWith("<?xml") && root.getOrNull(5)?.isWhitespace() == true) {
+        val declarationEnd = root.indexOf("?>", startIndex = 6)
+        if (declarationEnd < 0) return false
+        root = root.substring(declarationEnd + 2).trimStart()
+    }
+    while (root.startsWith("<!--")) {
+        val commentEnd = root.indexOf("-->", startIndex = 4)
+        if (commentEnd < 0) return false
+        root = root.substring(commentEnd + 3).trimStart()
+    }
+    return root.startsWith("<MPD/>") ||
+        root.startsWith("<MPD") && root.getOrNull(4)?.let { it in " \t\r\n>" } == true
 }

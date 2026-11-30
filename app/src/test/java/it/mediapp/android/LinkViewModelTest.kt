@@ -64,8 +64,42 @@ class LinkViewModelTest {
         model.analyze()
 
         assertEquals(candidate, model.state.value.video?.url)
-        assertTrue(model.state.value.candidates.isEmpty())
+        assertEquals(listOf(candidate), model.state.value.candidates)
         assertFalse(model.state.value.analyzing)
+    }
+
+    @Test fun failedSingleCandidateCanBeSelectedAgainWithoutResolvingThePage() {
+        val page = "https://example.com/watch".toHttpUrl()
+        val candidate = "https://example.com/video.mp4".toHttpUrl()
+        var pageRequests = 0
+        var videoRequests = 0
+        val model = LinkViewModel(
+            resolver = resolving {
+                assertEquals(page, it)
+                pageRequests++
+                MediaResolution.Candidates(listOf(candidate), "Film di prova")
+            },
+            directResolver = resolving {
+                assertEquals(candidate, it)
+                videoRequests++
+                if (videoRequests == 1) MediaResolution.NetworkError
+                else MediaResolution.Video(it, MediaFormat.MP4)
+            },
+        )
+
+        model.edit(page.toString())
+        model.analyze()
+        assertEquals(LinkError.Network, model.state.value.error)
+        assertNull(model.state.value.video)
+        assertEquals(listOf(candidate), model.state.value.candidates)
+        assertEquals("Film di prova", model.state.value.title)
+
+        model.selectCandidate(candidate)
+        assertEquals(1, pageRequests)
+        assertEquals(2, videoRequests)
+        assertEquals(candidate, model.state.value.video?.url)
+        assertNull(model.state.value.error)
+        assertEquals("Film di prova", model.state.value.title)
     }
 
     @Test fun multipleCandidatesWaitForASelectionBeforeVerifyingVideo() {
@@ -163,19 +197,23 @@ class LinkViewModelTest {
     @Test fun retriesTheFailedSelectedSourceAndKeepsOtherCandidates() {
         val first = "https://example.com/a.mp4".toHttpUrl()
         val chosen = "https://example.com/b.mpd".toHttpUrl()
+        val expired = "https://cdn.example.com/signed.mpd?key=expired".toHttpUrl()
+        val refreshed = "https://cdn.example.com/signed.mpd?key=refreshed".toHttpUrl()
         val probed = mutableListOf<HttpUrl>()
         val model = LinkViewModel(resolving { error("Unexpected page search") }, resolving {
             probed.add(it)
-            MediaResolution.Video(it, MediaFormat.DASH)
+            MediaResolution.Video(if (probed.size == 1) expired else refreshed, MediaFormat.DASH)
         })
         model.edit("https://example.com/watch")
         model.acceptWebCandidates(listOf(first, chosen), "Titolo pagina")
         model.selectCandidate(chosen)
+        assertEquals(expired, model.state.value.video?.url)
         model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = true)
         assertEquals(listOf(first, chosen), model.state.value.candidates)
         assertEquals(chosen, model.state.value.retryUrl)
         model.retryPlayback()
         assertEquals(listOf(chosen, chosen), probed)
+        assertEquals(refreshed, model.state.value.video?.url)
         assertEquals("Titolo pagina", model.state.value.title)
         model.playbackFailed(requireNotNull(model.state.value.video), retryAvailable = false)
         model.retryPlayback()
