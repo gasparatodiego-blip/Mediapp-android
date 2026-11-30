@@ -14,3 +14,7 @@ L’APK `Mediapp-0.1.0-19e5dd1-debug.apk` include lo schermo intero della [PR #2
 ## Revisione per la demo video MDN
 
 L’APK `Mediapp-0.1.0-9cabc4b-debug.apk` include il rilevamento nei frame `srcdoc` della [PR #30](https://github.com/gasparatodiego-blip/Mediapp-android/pull/30). Lint, 45 test JVM, firma e allineamento verificati. L’APK strumentale è compilato. Per il collaudo Samsung inserisci l’URL della [demo video MDN](https://interactive-examples.mdn.mozilla.net/pages/tabbed/video.html), poi tocca **Analizza**, **Apri pagina interattiva** e **Cerca video nella pagina**. Seleziona la sorgente MP4 proposta.
+
+## Home e libreria
+
+L’APK `Mediapp-0.1.0-7962967-debug.apk` include la Home scura, ricerca locale, cronologia, preferiti e sorgenti HTTPS configurabili della [PR #32](https://github.com/gasparatodiego-blip/Mediapp-android/pull/32). Build, lint, 50 test JVM, firma e allineamento verificati. Compilati i test strumentali. L’installazione e il collaudo su Samsung restano da eseguire per questa revisione.
