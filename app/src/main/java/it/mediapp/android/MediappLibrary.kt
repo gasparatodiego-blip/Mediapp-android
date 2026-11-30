@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal const val MAX_SAVED_SOURCES = 25
+
 internal data class LibraryEntry(val url: String, val title: String?, val favorite: Boolean)
 
 internal data class SavedSource(val url: String)
@@ -28,7 +30,7 @@ internal class MediappLibrary(
 
     private val savedSources = MutableStateFlow(
         read(SOURCES_KEY).orEmpty().lineSequence().mapNotNull(::storableUrl)
-            .distinct().take(MAX_SOURCES).map(::SavedSource).toList(),
+            .distinct().take(MAX_SAVED_SOURCES).map(::SavedSource).toList(),
     )
     val sources = savedSources.asStateFlow()
 
@@ -59,7 +61,7 @@ internal class MediappLibrary(
     fun addSource(url: String): Boolean {
         val canonical = storableUrl(url) ?: return false
         val current = savedSources.value
-        if (current.size >= MAX_SOURCES || current.any { it.url == canonical }) return false
+        if (current.size >= MAX_SAVED_SOURCES || current.any { it.url == canonical }) return false
         saveSources(current + SavedSource(canonical))
         return true
     }
@@ -93,7 +95,6 @@ internal class MediappLibrary(
         private const val ENTRIES_KEY = "entries_v1"
         private const val SOURCES_KEY = "sources_v1"
         private const val MAX_ENTRIES = 50
-        private const val MAX_SOURCES = 25
 
         internal fun storableUrl(input: String): String? =
             input.takeIf { it.length <= 2_048 }?.let(MediaUrlPolicy::parse)

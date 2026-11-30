@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +57,10 @@ internal fun HomeScreen(
     onToggleFavorite: (String) -> Unit,
     onAddSource: (String) -> Boolean,
     onRemoveSource: (String) -> Unit,
+    scanResults: List<SourceScanResult>,
+    scanning: Boolean,
+    onScan: () -> Unit,
+    onOpenScanResult: (SourceScanResult) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by remember { mutableStateOf("") }
@@ -62,6 +68,7 @@ internal fun HomeScreen(
     var sourceInput by remember { mutableStateOf("") }
     var sourceError by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val resultsByUrl = remember(scanResults) { scanResults.associateBy { it.source.url } }
     val visibleEntries = remember(library, tab, search) {
         val selection = when (tab) {
             HomeTab.Start -> library.take(3)
@@ -158,6 +165,25 @@ internal fun HomeScreen(
                         item {
                             Button(onClick = addSource) { Text(stringResource(R.string.home_add_source)) }
                         }
+                        item {
+                            OutlinedButton(
+                                onClick = {
+                                    focus.clearFocus()
+                                    onScan()
+                                },
+                                enabled = sources.isNotEmpty() && !scanning,
+                            ) {
+                                Text(stringResource(R.string.home_scan_sources))
+                            }
+                        }
+                        if (scanning) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(stringResource(R.string.home_scan_running))
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
                     }
                     else -> item {
                         OutlinedTextField(
@@ -173,10 +199,26 @@ internal fun HomeScreen(
                 if (tab == HomeTab.Sources) {
                     if (sources.isEmpty()) item { HomeEmpty(R.string.home_no_sources) }
                     items(sources) { source ->
+                        val result = resultsByUrl[source.url]
+                        val resolution = result?.resolution
+                        val resultAction = when (resolution) {
+                            is MediaResolution.Video -> R.string.home_scan_play
+                            is MediaResolution.Candidates -> R.string.home_scan_candidates
+                            is MediaResolution.Page -> R.string.home_scan_page
+                            else -> null
+                        }
                         SavedLinkCard(
                             title = displayHost(source.url),
                             host = source.url.removePrefix("https://"),
-                            onOpen = { onOpenLink(source.url) },
+                            status = resolution?.let { scanStatus(it) },
+                            openLabel = resultAction ?: R.string.home_open_saved,
+                            onOpen = {
+                                if (result != null && resultAction != null) {
+                                    onOpenScanResult(result)
+                                } else {
+                                    onOpenLink(source.url)
+                                }
+                            },
                             action = R.string.home_remove_source,
                             onAction = { onRemoveSource(source.url) },
                         )
@@ -233,7 +275,15 @@ private fun LinkEntryCard(input: String, onInputChange: (String) -> Unit, onOpen
 }
 
 @Composable
-private fun SavedLinkCard(title: String, host: String?, onOpen: () -> Unit, action: Int, onAction: () -> Unit) {
+private fun SavedLinkCard(
+    title: String,
+    host: String?,
+    onOpen: () -> Unit,
+    action: Int,
+    onAction: () -> Unit,
+    status: String? = null,
+    openLabel: Int = R.string.home_open_saved,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -246,12 +296,30 @@ private fun SavedLinkCard(title: String, host: String?, onOpen: () -> Unit, acti
             if (host != null) {
                 Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (status != null) {
+                Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpen) { Text(stringResource(R.string.home_open_saved)) }
+                OutlinedButton(onClick = onOpen) { Text(stringResource(openLabel)) }
                 TextButton(onClick = onAction) { Text(stringResource(action)) }
             }
         }
     }
+}
+
+@Composable
+private fun scanStatus(resolution: MediaResolution): String = when (resolution) {
+    is MediaResolution.Video -> stringResource(R.string.home_scan_video_found, resolution.format.name)
+    is MediaResolution.Candidates -> pluralStringResource(
+        R.plurals.home_scan_candidates_found, resolution.urls.size, resolution.urls.size,
+    )
+    is MediaResolution.Page -> stringResource(
+        if (resolution.hasEmbeddedContent) R.string.home_scan_embedded_found else R.string.home_scan_page_found,
+    )
+    MediaResolution.AccessDenied -> stringResource(R.string.home_scan_access_denied)
+    MediaResolution.Unsupported -> stringResource(R.string.home_scan_unsupported)
+    MediaResolution.NetworkError -> stringResource(R.string.home_scan_network_error)
+    MediaResolution.Blocked -> stringResource(R.string.home_scan_blocked)
 }
 
 @Composable

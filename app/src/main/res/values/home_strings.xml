@@ -20,4 +20,20 @@
     <string name="home_no_history">La cronologia è vuota.</string>
     <string name="home_no_library">La libreria è vuota.</string>
     <string name="home_no_results">Nessun risultato.</string>
+    <string name="home_scan_sources">Scansiona sorgenti</string>
+    <string name="home_scan_running">Scansione in corso…</string>
+    <string name="home_scan_play">Riproduci</string>
+    <string name="home_scan_candidates">Mostra candidati</string>
+    <string name="home_scan_page">Apri pagina</string>
+    <string name="home_scan_video_found">Video %1$s rilevato</string>
+    <plurals name="home_scan_candidates_found">
+        <item quantity="one">%1$d sorgente video candidata</item>
+        <item quantity="other">%1$d sorgenti video candidate</item>
+    </plurals>
+    <string name="home_scan_embedded_found">Pagina con player incorporato</string>
+    <string name="home_scan_page_found">Pagina caricata, nessun video rilevato</string>
+    <string name="home_scan_access_denied">Accesso richiesto o negato</string>
+    <string name="home_scan_unsupported">Nessun video compatibile</string>
+    <string name="home_scan_network_error">Errore di rete</string>
+    <string name="home_scan_blocked">Indirizzo bloccato</string>
 </resources>
