@@ -25,9 +25,10 @@ internal class LinkState(
     val retryUrl: HttpUrl? = null,
     val playbackSource: HttpUrl? = null,
     val webSourcePage: HttpUrl? = null,
+    val initialWebPage: HttpUrl? = null,
 ) {
     val webFallbackPage: HttpUrl?
-        get() = when (error) {
+        get() = initialWebPage ?: when (error) {
             LinkError.AccessDenied, LinkError.InvalidSource, LinkError.IncompatibleFormat,
             LinkError.Playback -> webSourcePage.takeIf { retryUrl == null }
             else -> null
@@ -222,6 +223,11 @@ internal class LinkViewModel(
             error = LinkError.Unsupported.takeUnless { hasEmbeddedContent },
             title = this.title,
             hasEmbeddedContent = hasEmbeddedContent,
+        )
+        MediaResolution.PageProbeDenied -> LinkState(
+            input,
+            error = LinkError.AccessDenied,
+            initialWebPage = sourceUrl.takeIf(HttpUrl::canOpenAsWebPage),
         )
         MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
         MediaResolution.IncompatibleFormat -> LinkState(input, error = LinkError.IncompatibleFormat)

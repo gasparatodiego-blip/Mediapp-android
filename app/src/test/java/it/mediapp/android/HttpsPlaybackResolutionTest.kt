@@ -126,11 +126,30 @@ class HttpsPlaybackResolutionTest {
         }
     }
 
+    @Test fun opensTheOriginalWebPageAfterAnInitialW3SchoolsProbeDenial() = runBlocking {
+        val page = "https://www.w3schools.com/html/html5_video.asp"
+        for (status in listOf(401, 403)) {
+            val result = analyze(page, "<html>Request denied</html>", status)
+            assertEquals(page.toHttpUrl(), result.webFallbackPage)
+            assertNull(result.video)
+        }
+    }
+
+    @Test fun doesNotAutomaticallyOpenADeniedMediaFileOrLegallyRestrictedPage() = runBlocking {
+        for ((url, status) in listOf(MP4 to 403, PAGE to 451)) {
+            val result = analyze(url, "<html>Request denied</html>", status)
+            assertEquals(LinkError.AccessDenied, result.error)
+            assertNull(result.webFallbackPage)
+        }
+    }
+
     // Public sample URLs are stable identifiers. The HTTPS responses are supplied in-process.
-    private suspend fun analyze(input: String, markup: String = ""): LinkState {
+    private suspend fun analyze(input: String, markup: String = "", status: Int = 200): LinkState {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
-            val (type, body) = when (request.url.toString()) {
+            val (type, body) = if (status != 200) {
+                "text/html" to markup
+            } else when (request.url.toString()) {
                 MP4, STREAM -> "video/mp4" to "0000ftypisom"
                 HLS -> "application/vnd.apple.mpegurl" to "#EXTM3U\n#EXT-X-ENDLIST"
                 DASH -> "application/dash+xml" to "<MPD type=\"static\"></MPD>"
@@ -138,7 +157,7 @@ class HttpsPlaybackResolutionTest {
                 else -> error("Unexpected fixture URL: ${request.url}")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-                .code(200).message("OK").body(body.toResponseBody(type.toMediaType())).build()
+                .code(status).message("Fixture").body(body.toResponseBody(type.toMediaType())).build()
         }.build()
         val direct = DirectMediaResolver(client)
         val model = LinkViewModel(HtmlMediaResolver(client, direct), direct)

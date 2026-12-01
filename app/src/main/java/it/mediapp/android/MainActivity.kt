@@ -247,7 +247,9 @@ private fun LinkScreen(
                 pageUrl = page,
                 window = window,
                 onDismiss = { browserPage = null },
-                fallbackMessage = state.error?.messageId?.takeIf { state.webFallbackPage == page },
+                scanOnOpen = state.initialWebPage == page,
+                fallbackMessage = if (state.initialWebPage == page) R.string.web_probe_limited
+                    else state.error?.messageId?.takeIf { state.webFallbackPage == page },
                 onCandidates = { candidates, title, sourcePage ->
                     if (candidates.isNotEmpty()) {
                         lastWebPage = sourcePage
@@ -314,7 +316,12 @@ private fun LinkScreen(
                 if (state.hasEmbeddedContent) Text(stringResource(R.string.detected_embed))
                 if (pendingPage != null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 (browserError ?: state.error)?.let { error ->
-                    Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
+                    val message = if (browserError == null && state.initialWebPage != null) {
+                        R.string.web_probe_limited
+                    } else {
+                        error.messageId
+                    }
+                    Text(stringResource(message), color = MaterialTheme.colorScheme.error)
                 }
                 if (!state.analyzing && state.video == null && state.candidates.isNotEmpty()) {
                     Text(stringResource(R.string.choose_source), style = MaterialTheme.typography.titleMedium)
