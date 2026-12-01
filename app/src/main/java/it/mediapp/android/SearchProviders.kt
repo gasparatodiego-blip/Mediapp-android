@@ -7,6 +7,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.Strictness
 import java.io.IOException
+import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -163,7 +164,8 @@ private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = suspe
 private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
     if (!MediaUrlPolicy.sameOrigin(expectedUrl, request.url)) throw SearchIncompatibleException()
     when (code) {
-        408, 429, in 500..599 -> throw IOException("Search service temporarily unavailable")
+        408 -> throw SocketTimeoutException("Search service request timeout")
+        429, in 500..599 -> throw IOException("Search service temporarily unavailable")
         200 -> Unit
         else -> throw SearchIncompatibleException()
     }

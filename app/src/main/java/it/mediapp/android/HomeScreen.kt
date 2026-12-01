@@ -81,6 +81,7 @@ internal fun HomeScreen(
     searchState: SearchScreenState,
     onSearch: (String) -> Unit,
     onToggleSaved: (String, String?) -> Unit,
+    onCancelSearch: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by remember { mutableStateOf("") }
@@ -159,7 +160,7 @@ internal fun HomeScreen(
                         item { LinkEntryCard(linkInput, { linkInput = it }, openInput) }
                         remoteSearchItems(
                             remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
-                            submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite,
+                            submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
                         )
                         item {
                             OutlinedButton(
@@ -243,7 +244,7 @@ internal fun HomeScreen(
                         }
                         remoteSearchItems(
                             remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
-                            submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite,
+                            submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
                         )
                         item {
                             SearchSourceSuggestions(sources) { url ->

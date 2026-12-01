@@ -2,11 +2,14 @@ package it.mediapp.android
 
 import java.io.IOException
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl
@@ -55,6 +58,58 @@ class SearchCoordinatorTest {
 
         assertEquals(listOf(SearchSourceStatus.Timeout, SearchSourceStatus.Found), report.sources.map { it.status })
         assertEquals(listOf("fast.example"), report.results.map { it.pageUrl.host })
+    }
+
+    @Test fun publishesTheFastCatalogBeforeTheFirstSourceTimesOut() = runTest {
+        val snapshots = mutableListOf<SearchReport>()
+        val coordinator = SearchCoordinator(listOf(provider(null) { source, _ ->
+            if (source.host == "slow.example") delay(60_000)
+            listOf(SearchResult("Video", source))
+        }))
+        coordinator.search("video", listOf(source("slow"), source("fast")), snapshots::add)
+        assertEquals(listOf("fast.example"), snapshots.first().results.map { it.pageUrl.host })
+        assertEquals(listOf(SearchSourceStatus.Found), snapshots.first().sources.map { it.status })
+        assertEquals(listOf(SearchSourceStatus.Timeout, SearchSourceStatus.Found),
+            snapshots.last().sources.map { it.status })
+    }
+
+    @Test fun providerLocalCancellationDoesNotLeaveOtherCatalogsWaiting() = runTest {
+        val coordinator = SearchCoordinator(listOf(provider(null) { source, _ ->
+            if (source.host == "cancelled.example") throw CancellationException("Provider stopped")
+            listOf(SearchResult("Video", source))
+        }))
+        val report = coordinator.search("video", listOf(source("cancelled"), source("fast")))
+        assertEquals(listOf(SearchSourceStatus.NetworkError, SearchSourceStatus.Found),
+            report.sources.map { it.status })
+        assertEquals(listOf("fast.example"), report.results.map { it.pageUrl.host })
+    }
+
+    @Test fun cancellingSearchKeepsCompletedResultsAndCancelsUnfinishedCatalogs() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            var cancelled = false
+            val model = SearchViewModel(SearchCoordinator(listOf(provider(null) { source, _ ->
+                if (source.host == "slow.example") {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled = true
+                    }
+                }
+                listOf(SearchResult("Video", source))
+            })))
+
+            model.search("video", listOf(source("slow"), source("fast")))
+            runCurrent()
+            assertEquals(true, model.state.value.running)
+            model.cancelSearch()
+            runCurrent()
+            assertEquals(true, cancelled)
+            assertEquals(false, model.state.value.running)
+            assertEquals(listOf("fast.example"), model.state.value.report?.results?.map { it.pageUrl.host })
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test fun distinguishesEmptyInvalidUnsupportedNetworkAndIncompatibleSources() = runTest {

@@ -1,6 +1,7 @@
 package it.mediapp.android
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
@@ -77,6 +78,7 @@ class SearchProvidersTest {
         assertSearchFailure<SearchIncompatibleException>(200, "{}")
         assertSearchFailure<SearchIncompatibleException>(403, "{}")
         assertSearchFailure<SearchIncompatibleException>(200, " ".repeat(512 * 1024))
+        assertSearchFailure<SocketTimeoutException>(408, "{}")
         assertSearchFailure<IOException>(429, "{}")
     }
 

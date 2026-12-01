@@ -82,91 +82,13 @@ class MainActivity : ComponentActivity() {
         }
         ViewModelProvider(this, factory)[SearchViewModel::class.java]
     }
-    private val library get() = requireNotNull(model.library)
     private var shareRevision by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) applySharedLink(intent)
-        setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFFCAB3FF),
-                    onPrimary = Color(0xFF28124B),
-                    primaryContainer = Color(0xFF49306F),
-                    onPrimaryContainer = Color(0xFFF0E6FF),
-                    background = Color(0xFF100D17),
-                    surface = Color(0xFF1C1728),
-                    onSurface = Color(0xFFF3EDF9),
-                    surfaceVariant = Color(0xFF2C233C),
-                    onSurfaceVariant = Color(0xFFCBC0D9),
-                ),
-            ) {
-                key(shareRevision) {
-                    val state by model.state.collectAsStateWithLifecycle()
-                    val homeState = rememberSaveableStateHolder()
-                    var showLink by rememberSaveable { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
-                    val sources by library.sources.collectAsStateWithLifecycle()
-                    var scanRequested by remember { mutableStateOf(false) }
-                    var scanResults by remember(sources) { mutableStateOf(emptyList<SourceScanResult>()) }
-                    LaunchedEffect(scanRequested, sources) {
-                        if (scanRequested) {
-                            scanResults = sourceScanner.scan(sources)
-                            scanRequested = false
-                        }
-                    }
-                    val openLink: (String) -> Unit = { url ->
-                        scanRequested = false
-                        model.openLink(url)
-                        showLink = true
-                    }
-                    if (showLink) {
-                        val goHome = {
-                            model.edit("")
-                            showLink = false
-                        }
-                        BackHandler(onBack = goHome)
-                        val entries by library.entries.collectAsStateWithLifecycle()
-                        LinkScreen(
-                            state, model, client, window, goHome, entries,
-                            library::toggleSaved, library::toggleFavorite,
-                        )
-                    } else {
-                        val entries by library.entries.collectAsStateWithLifecycle()
-                        val searchState by searchModel.state.collectAsStateWithLifecycle()
-                        homeState.SaveableStateProvider("home") {
-                            HomeScreen(
-                                library = entries,
-                                sources = sources,
-                                scanResults = scanResults,
-                                scanning = scanRequested,
-                                searchState = searchState,
-                                onSearch = { query -> searchModel.search(query, sources) },
-                                onScan = { scanRequested = true },
-                                onOpenScanResult = { openLink(it.source.url) },
-                                onOpenLink = openLink,
-                                onToggleFavorite = library::toggleFavorite,
-                                onToggleSaved = library::toggleSaved,
-                                onAddSource = { url ->
-                                    library.addSource(url).also { added ->
-                                        if (added) {
-                                            scanRequested = false
-                                            searchModel.resetResults()
-                                        }
-                                    }
-                                },
-                                onRemoveSource = { url ->
-                                    scanRequested = false
-                                    library.removeSource(url)
-                                    searchModel.resetResults()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        setContent { MediappScreen(model, searchModel, sourceScanner, client, window, shareRevision) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -178,6 +100,96 @@ class MainActivity : ComponentActivity() {
         val url = sharedUrlFromIntent(intent) ?: return
         model.edit(url.toString())
         shareRevision++
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+internal fun MediappScreen(
+    model: LinkViewModel,
+    searchModel: SearchViewModel,
+    sourceScanner: SourceScanner,
+    client: OkHttpClient,
+    window: Window,
+    shareRevision: Int = 0,
+) {
+    val library = requireNotNull(model.library)
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(0xFFCAB3FF),
+            onPrimary = Color(0xFF28124B),
+            primaryContainer = Color(0xFF49306F),
+            onPrimaryContainer = Color(0xFFF0E6FF),
+            background = Color(0xFF100D17),
+            surface = Color(0xFF1C1728),
+            onSurface = Color(0xFFF3EDF9),
+            surfaceVariant = Color(0xFF2C233C),
+            onSurfaceVariant = Color(0xFFCBC0D9),
+        ),
+    ) {
+        key(shareRevision) {
+            val state by model.state.collectAsStateWithLifecycle()
+            val homeState = rememberSaveableStateHolder()
+            var showLink by rememberSaveable { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
+            val sources by library.sources.collectAsStateWithLifecycle()
+            var scanRequested by remember { mutableStateOf(false) }
+            var scanResults by remember(sources) { mutableStateOf(emptyList<SourceScanResult>()) }
+            LaunchedEffect(scanRequested, sources) {
+                if (scanRequested) {
+                    scanResults = sourceScanner.scan(sources)
+                    scanRequested = false
+                }
+            }
+            val openLink: (String) -> Unit = { url ->
+                scanRequested = false
+                model.openLink(url)
+                showLink = true
+            }
+            if (showLink) {
+                val goHome = {
+                    model.edit("")
+                    showLink = false
+                }
+                BackHandler(onBack = goHome)
+                val entries by library.entries.collectAsStateWithLifecycle()
+                LinkScreen(
+                    state, model, client, window, goHome, entries,
+                    library::toggleSaved, library::toggleFavorite,
+                )
+            } else {
+                val entries by library.entries.collectAsStateWithLifecycle()
+                val searchState by searchModel.state.collectAsStateWithLifecycle()
+                homeState.SaveableStateProvider("home") {
+                    HomeScreen(
+                        library = entries,
+                        sources = sources,
+                        scanResults = scanResults,
+                        scanning = scanRequested,
+                        searchState = searchState,
+                        onSearch = { query -> searchModel.search(query, sources) },
+                        onCancelSearch = searchModel::cancelSearch,
+                        onScan = { scanRequested = true },
+                        onOpenScanResult = { openLink(it.source.url) },
+                        onOpenLink = openLink,
+                        onToggleFavorite = library::toggleFavorite,
+                        onToggleSaved = library::toggleSaved,
+                        onAddSource = { url ->
+                            library.addSource(url).also { added ->
+                                if (added) {
+                                    scanRequested = false
+                                    searchModel.resetResults()
+                                }
+                            }
+                        },
+                        onRemoveSource = { url ->
+                            scanRequested = false
+                            library.removeSource(url)
+                            searchModel.resetResults()
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

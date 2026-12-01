@@ -1,0 +1,172 @@
+package it.mediapp.android
+
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+class CatalogJourneyTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun searchesTwoCatalogsAndRestoresAPlayedFavoriteFromDisk() {
+        val window = compose.activity.window
+        val storage = compose.activity.getSharedPreferences("catalog_journey_test", Context.MODE_PRIVATE)
+        fun library() = MediappLibrary({ name -> storage.getString(name, null) }) { name, value ->
+            storage.edit().putString(name, value).apply()
+        }
+        storage.edit().clear().commit()
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val scanner = SourceScanner(resolver)
+        val initialStore = library().apply {
+            check(addSource("https://archive.org/"))
+            check(addSource("https://commons.wikimedia.org/"))
+        }
+        val originalSearch = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        var revision by mutableIntStateOf(0)
+        compose.setContent {
+            key(revision) {
+                val reopened = revision != 0
+                val model = remember {
+                    LinkViewModel(resolver, direct, if (reopened) library() else initialStore)
+                }
+                val search = remember {
+                    if (reopened) SearchViewModel(SearchCoordinator(publicSearchProviders(client))) else originalSearch
+                }
+                MediappScreen(model, search, scanner, client, window)
+            }
+        }
+
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val field = hasSetTextAction() and hasText(label(R.string.search_query))
+        content.performScrollToNode(field)
+        compose.onNode(field).performTextInput("film")
+        content.performScrollToNode(hasText(label(R.string.search_submit)))
+        compose.onNodeWithText(label(R.string.search_submit)).performClick()
+        compose.waitUntil(10_000) {
+            originalSearch.state.value.report?.sources?.count { it.status == SearchSourceStatus.Found } == 2 &&
+                !originalSearch.state.value.running
+        }
+        assertEquals(listOf("archive.org", "commons.wikimedia.org"),
+            originalSearch.state.value.report?.results?.map { it.pageUrl.host })
+        assertTrue(initialStore.entries.value.isEmpty())
+
+        val card = hasTestTag("remote-search-result:$PAGE")
+        content.performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText(TITLE)).performClick()
+        compose.waitUntil(15_000) {
+            compose.runOnUiThread { playerView(window.decorView)?.player?.currentPosition?.let { it > 250 } == true }
+        }
+        compose.onNodeWithText(label(R.string.home_save)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.home_favorite)).performScrollTo().performClick()
+        compose.runOnUiThread {
+            requireNotNull(playerView(window.decorView)?.player).apply {
+                seekTo(12_000)
+                pause()
+            }
+        }
+        compose.waitUntil(5_000) { initialStore.entry(PAGE)?.positionMs?.let { it >= 12_000 } == true }
+        compose.onNodeWithText(label(R.string.return_home)).performScrollTo().performClick()
+
+        compose.runOnIdle { revision++ }
+        for (section in listOf(R.string.home_tab_library, R.string.home_tab_favorites, R.string.home_tab_history)) {
+            compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(section)))
+                .performClick()
+            content.performScrollToNode(hasText(TITLE))
+            compose.onNodeWithText(TITLE).assertExists()
+        }
+        content.performScrollToNode(hasText(label(R.string.home_resume)))
+        compose.onNodeWithText(label(R.string.home_resume)).performClick()
+        compose.waitUntil(8_000) {
+            compose.runOnUiThread {
+                playerView(window.decorView)?.player?.let { it.isPlaying && it.currentPosition in 12_000L..19_999L } == true
+            }
+        }
+        assertTrue(requireNotNull(library().entry(PAGE)).let { it.saved && it.favorite && it.watched })
+    }
+
+    private fun fixtureClient(): OkHttpClient {
+        val media = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("player-tracks.mp4").use { it.readBytes() }
+        return OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val url = request.url
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+            val body = when (url.encodedPath) {
+                "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
+                "/w/api.php" -> COMMONS_JSON.toResponseBody("application/json".toMediaType())
+                "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
+                    .toResponseBody("text/html".toMediaType())
+                "/fixture.mp4" -> {
+                    val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
+                    if (first != null) {
+                        response.code(206)
+                        response.header("Content-Range", "bytes $first-${media.lastIndex}/${media.size}")
+                    }
+                    media.copyOfRange(first ?: 0, media.size).toResponseBody("video/mp4".toMediaType())
+                }
+                else -> error("Unexpected fixture request: ${url.host}${url.encodedPath}")
+            }
+            response.body(body).build()
+        }.build()
+    }
+
+    private fun playerView(view: View): PlayerView? {
+        if (view is PlayerView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) playerView(view.getChildAt(index))?.let { return it }
+        }
+        return null
+    }
+
+    private fun label(id: Int) = compose.activity.getString(id)
+
+    private companion object {
+        const val PAGE = "https://archive.org/details/phase6-film"
+        const val TITLE = "Film di collaudo"
+        const val ARCHIVE_JSON = """
+          {"responseHeader":{"status":0},"response":{"docs":[
+            {"identifier":"phase6-film","title":"Film di collaudo",
+             "licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"}]}}
+        """
+        const val COMMONS_JSON = """
+          {"query":{"pages":[{"ns":6,"index":1,"title":"File:Altra ripresa.mp4",
+            "canonicalurl":"https://commons.wikimedia.org/wiki/File:Altra_ripresa.mp4",
+            "imageinfo":[{"mime":"video/mp4","extmetadata":{
+              "Restrictions":{"value":""},"LicenseShortName":{"value":"CC0"}}}]}]}}
+        """
+    }
+}

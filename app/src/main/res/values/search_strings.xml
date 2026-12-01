@@ -26,4 +26,5 @@
     <string name="search_internet_archive">Internet Archive (Prelinger)</string>
     <string name="search_add_provider">Aggiungi %1$s</string>
     <string name="search_source_list_full">Rimuovi una sorgente per aggiungerne un’altra. Limite di %1$d sorgenti.</string>
+    <string name="search_cancel">Annulla ricerca</string>
 </resources>
