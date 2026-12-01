@@ -78,3 +78,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Candidato Samsung con ritorno al player web
 
 `Mediapp-0.1.0-eb480e1-samsung-upgrade-debug.apk` contiene il codice della PR #64 e usa la firma della #56, della #59 e delle build `samsung-upgrade-debug.apk`. L’aggiornamento dalla #62 è riuscito su Android 15 emulato. Build, lint, 92 test JVM, firma e allineamento verificati. CI Android verde. [PR #64](https://github.com/gasparatodiego-blip/Mediapp-android/pull/64)
+
+## Candidato Samsung con apertura WebView iniziale
+
+`Mediapp-0.1.0-30822ba-samsung-upgrade-debug.apk` contiene la PR #66. Una risposta 401/403 alla verifica iniziale di un URL HTTPS di pagina apre la pagina originale in WebView. Firma compatibile con la #64 `samsung-upgrade-debug.apk`, con aggiornamento verificato su Android 15 emulato. Build, lint, 94 test JVM, firma e allineamento verificati. [PR #66](https://github.com/gasparatodiego-blip/Mediapp-android/pull/66)
