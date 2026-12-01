@@ -25,12 +25,13 @@ internal class LinkState(
     val retryUrl: HttpUrl? = null,
     val playbackSource: HttpUrl? = null,
     val webSourcePage: HttpUrl? = null,
+    val initialWebPage: HttpUrl? = null,
 ) {
     val libraryUrl: String
         get() = webSourcePage?.toString() ?: input
 
     val webFallbackPage: HttpUrl?
-        get() = when (error) {
+        get() = initialWebPage ?: when (error) {
             LinkError.AccessDenied, LinkError.InvalidSource, LinkError.IncompatibleFormat,
             LinkError.Playback, LinkError.Network -> webSourcePage.takeIf { retryUrl == null }
             else -> null
@@ -102,7 +103,9 @@ internal class LinkViewModel(
     }
 
     private fun verifyCandidate(url: HttpUrl, state: LinkState) {
-        mutableState.value = LinkState(state.input, analyzing = true, title = state.title)
+        mutableState.value = LinkState(
+            state.input, analyzing = true, title = state.title, webSourcePage = state.webSourcePage,
+        )
         analysis = viewModelScope.launch {
             mutableState.value = resolveCandidate(url, state)
         }
@@ -225,6 +228,11 @@ internal class LinkViewModel(
             error = LinkError.Unsupported.takeUnless { hasEmbeddedContent },
             title = this.title,
             hasEmbeddedContent = hasEmbeddedContent,
+        )
+        MediaResolution.PageProbeDenied -> LinkState(
+            input,
+            error = LinkError.AccessDenied,
+            initialWebPage = sourceUrl.takeIf(HttpUrl::canOpenAsWebPage),
         )
         MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
         MediaResolution.IncompatibleFormat -> LinkState(input, error = LinkError.IncompatibleFormat)

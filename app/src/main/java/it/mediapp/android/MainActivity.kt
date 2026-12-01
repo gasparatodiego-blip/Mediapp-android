@@ -263,7 +263,8 @@ private fun LinkScreen(
                 pageUrl = page,
                 window = window,
                 onDismiss = { browserPage = null },
-                fallbackMessage = state.error?.messageId?.takeIf { state.webFallbackPage == page },
+                fallbackMessage = if (state.initialWebPage == page) R.string.web_probe_limited
+                    else state.error?.messageId?.takeIf { state.webFallbackPage == page },
                 savedPage = savedWebPage,
                 onSavePage = { savedWebPage = it },
                 onCandidates = { candidates, title, sourcePage ->
@@ -282,7 +283,7 @@ private fun LinkScreen(
             model.cancel()
             if (sourcePage != null) pendingPage = sourcePage
         }
-        BackHandler(enabled = !fullscreen && state.video != null && state.webSourcePage != null) { returnToPage() }
+        BackHandler(enabled = !fullscreen && pendingPage == null && state.webSourcePage != null) { returnToPage() }
         val scrollState = rememberScrollState()
         val screenModifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
         Column(
@@ -309,7 +310,7 @@ private fun LinkScreen(
                 if (state.analyzing) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     Text(stringResource(R.string.analyzing))
-                    TextButton(onClick = model::cancel) { Text(stringResource(R.string.cancel)) }
+                    TextButton(onClick = returnToPage) { Text(stringResource(R.string.cancel)) }
                 } else {
                     Button(onClick = {
                         focusManager.clearFocus()
@@ -338,7 +339,12 @@ private fun LinkScreen(
                 if (state.hasEmbeddedContent) Text(stringResource(R.string.detected_embed))
                 if (pendingPage != null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 (browserError ?: state.error)?.let { error ->
-                    Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
+                    val message = if (browserError == null && state.initialWebPage != null) {
+                        R.string.web_probe_limited
+                    } else {
+                        error.messageId
+                    }
+                    Text(stringResource(message), color = MaterialTheme.colorScheme.error)
                 }
                 if (!state.analyzing && state.video == null && state.candidates.isNotEmpty()) {
                     Text(stringResource(R.string.choose_source), style = MaterialTheme.typography.titleMedium)

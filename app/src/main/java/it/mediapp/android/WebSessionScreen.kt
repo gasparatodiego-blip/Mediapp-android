@@ -463,7 +463,12 @@ private fun createSessionView(
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (request.isForMainFrame) state.loadFailed()
+            if (!request.isForMainFrame) return
+            val reason = when (response.statusCode) {
+                401, 403, 451 -> R.string.web_session_access_denied
+                else -> R.string.web_session_load_failed
+            }
+            state.loadFailed(reason)
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {

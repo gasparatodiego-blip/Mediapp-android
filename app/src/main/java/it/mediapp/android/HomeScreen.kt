@@ -575,7 +575,7 @@ private fun scanStatus(resolution: MediaResolution): String = when (resolution) 
     is MediaResolution.Page -> stringResource(
         if (resolution.hasEmbeddedContent) R.string.home_scan_embedded_found else R.string.home_scan_page_found,
     )
-    MediaResolution.AccessDenied -> stringResource(R.string.home_scan_access_denied)
+    MediaResolution.PageProbeDenied, MediaResolution.AccessDenied -> stringResource(R.string.home_scan_access_denied)
     MediaResolution.Unsupported -> stringResource(R.string.home_scan_unsupported)
     MediaResolution.IncompatibleFormat -> stringResource(R.string.error_incompatible_format)
     MediaResolution.NetworkError -> stringResource(R.string.home_scan_network_error)

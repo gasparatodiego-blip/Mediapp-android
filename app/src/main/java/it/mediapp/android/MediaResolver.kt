@@ -13,6 +13,7 @@ sealed interface MediaResolution {
     class Video(val url: HttpUrl, val format: MediaFormat) : MediaResolution
     class Candidates(val urls: List<HttpUrl>, val title: String? = null) : MediaResolution
     class Page(val title: String?, val hasEmbeddedContent: Boolean) : MediaResolution
+    data object PageProbeDenied : MediaResolution
     data object AccessDenied : MediaResolution
     data object IncompatibleFormat : MediaResolution
     data object Unsupported : MediaResolution

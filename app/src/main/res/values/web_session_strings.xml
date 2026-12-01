@@ -12,4 +12,6 @@
     <string name="web_session_page_timeout">La pagina impiega troppo tempo a rispondere.</string>
     <string name="web_session_open_site">Apri sito</string>
     <string name="web_session_return">Torna alla pagina web</string>
+    <string name="web_probe_limited">La verifica diretta non ha ottenuto la pagina. Puoi controllare il sito nel player web.</string>
+    <string name="web_session_access_denied">La pagina web richiede accesso o ha negato la richiesta.</string>
 </resources>
