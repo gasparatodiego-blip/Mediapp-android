@@ -98,8 +98,14 @@ internal class LinkViewModel(
         val state = mutableState.value
         if (state.analyzing) return
         val candidates = urls.asSequence().filter(MediaUrlPolicy::allows).distinct().take(10).toList()
-        if (candidates.isNotEmpty()) {
-            mutableState.value = LinkState(state.input, candidates = candidates, title = pageTitle ?: state.title)
+        if (candidates.isEmpty()) return
+
+        val discovery = LinkState(state.input, candidates = candidates, title = pageTitle ?: state.title)
+        val candidate = candidates.singleOrNull()
+        if (candidate == null) {
+            mutableState.value = discovery
+        } else {
+            verifyCandidate(candidate, discovery)
         }
     }
 

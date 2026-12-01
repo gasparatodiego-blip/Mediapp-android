@@ -1,0 +1,94 @@
+package it.mediapp.android
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HttpsPlaybackResolutionTest {
+    @Before fun setup() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun cleanup() = Dispatchers.resetMain()
+
+    @Test fun resolvesPublicMediaUrlsThroughTheRealResolverChain() = runBlocking {
+        assertPlayback(analyze(MP4), MP4, MediaFormat.MP4)
+        assertPlayback(analyze(HLS), HLS, MediaFormat.HLS)
+        assertPlayback(analyze(DASH), DASH, MediaFormat.DASH)
+    }
+
+    @Test fun resolvesHtmlVideoSourceAndOpenGraphThroughTheRealResolverChain() = runBlocking {
+        for (markup in listOf(
+            """<video src="$MP4"></video>""",
+            """<video><source src="$MP4" type="video/mp4"></video>""",
+            """<head><meta property="og:video" content="$MP4">
+                <meta property="og:video:type" content="video/mp4"></head>""",
+            """<head><meta property="og:video:url" content="$MP4">
+                <meta property="og:video:type" content="video/mp4"></head>""",
+        )) {
+            assertPlayback(analyze(PAGE, markup), MP4, MediaFormat.MP4)
+        }
+    }
+
+    @Test fun reportsUnsupportedPageAndInvalidUrlWithoutOpeningPlayback() = runBlocking {
+        val emptyPage = analyze(PAGE, "<html><title>Pagina senza video</title></html>")
+        assertEquals(LinkError.Unsupported, emptyPage.error)
+        assertNull(emptyPage.video)
+
+        val invalid = analyze("http://example.com/unsafe")
+        assertEquals(LinkError.Invalid, invalid.error)
+        assertNull(invalid.video)
+    }
+
+    // Public sample URLs are stable identifiers. The HTTPS responses are supplied in-process.
+    private suspend fun analyze(input: String, markup: String = ""): LinkState {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val (type, body) = when (request.url.toString()) {
+                MP4 -> "video/mp4" to "0000ftypisom"
+                HLS -> "application/vnd.apple.mpegurl" to "#EXTM3U\n#EXT-X-ENDLIST"
+                DASH -> "application/dash+xml" to "<MPD type=\"static\"></MPD>"
+                PAGE -> "text/html" to markup
+                else -> error("Unexpected fixture URL: ${request.url}")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody(type.toMediaType())).build()
+        }.build()
+        val direct = DirectMediaResolver(client)
+        val model = LinkViewModel(HtmlMediaResolver(client, direct), direct)
+        return try {
+            model.edit(input)
+            model.analyze()
+            withTimeout(5_000) { model.state.first { !it.analyzing } }
+        } finally {
+            model.cancel()
+            client.dispatcher.executorService.shutdown()
+        }
+    }
+
+    private fun assertPlayback(state: LinkState, url: String, format: MediaFormat) {
+        assertNull(state.error)
+        assertEquals(url, state.video?.url?.toString())
+        assertEquals(format, state.video?.format)
+    }
+
+    private companion object {
+        const val PAGE = "https://example.com/"
+        const val MP4 = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+        const val HLS = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+        const val DASH = "https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd"
+    }
+}

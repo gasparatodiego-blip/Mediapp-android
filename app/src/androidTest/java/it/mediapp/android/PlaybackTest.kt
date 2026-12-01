@@ -74,6 +74,17 @@ class PlaybackTest {
         assertVideoPlays()
     }
 
+    @Test fun showsAHelpfulErrorForAnAuthorizedPageWithoutVideo() {
+        enterLink("https://example.com/")
+        val unsupported = hasText(label(R.string.error_unsupported))
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(unsupported).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnUiThread {
+            assertTrue(findPlayer(compose.activity.window.decorView) == null)
+        }
+    }
+
     @Test fun playsTheMdnInteractiveVideoFromItsRenderedFrame() {
         val host = "interactive-examples.mdn.mozilla.net"
         enterLink("https://$host/pages/tabbed/video.html")
@@ -84,26 +95,25 @@ class PlaybackTest {
 
         val scanLabel = label(R.string.web_session_scan)
         val readyToScan = hasText(scanLabel) and isEnabled()
-        val source = compose.activity.getString(R.string.source_option, 1, host)
-        val foundSource = hasText(source)
+        val returnedToLink = hasText(label(R.string.return_home))
         val noCandidates = hasText(label(R.string.web_session_no_candidates))
 
         // The live example is mounted by the page's own JavaScript.
         repeat(2) {
-            if (compose.onAllNodes(foundSource).fetchSemanticsNodes().isEmpty()) {
+            if (compose.onAllNodes(returnedToLink).fetchSemanticsNodes().isEmpty()) {
                 compose.waitUntil(timeoutMillis = 30_000) {
                     compose.onAllNodes(readyToScan).fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onNodeWithText(scanLabel).performClick()
                 compose.waitUntil(timeoutMillis = 15_000) {
-                    compose.onAllNodes(foundSource).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodes(returnedToLink).fetchSemanticsNodes().isNotEmpty() ||
                         compose.onAllNodes(noCandidates).fetchSemanticsNodes().isNotEmpty()
                 }
             }
         }
 
-        compose.onNodeWithText(source).performScrollTo().performClick()
         assertVideoPlays()
+        compose.onNodeWithText(label(R.string.choose_source)).assertDoesNotExist()
     }
 
     @Test fun selectsAnMp4FromTheWetMultimediaDemo() {

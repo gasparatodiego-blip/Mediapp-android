@@ -156,8 +156,41 @@ class LinkViewModelTest {
         assertEquals(page, model.state.value.input)
     }
 
+    @Test fun singleWebCandidateOpensPlaybackOnlyAfterVerification() {
+        val candidate = "https://cdn.example.com/clip.mp4".toHttpUrl()
+        val resolved = "https://media.example.com/clip.mp4".toHttpUrl()
+        val probe = CompletableDeferred<MediaResolution>()
+        val model = LinkViewModel(
+            resolving { error("Unexpected page search") },
+            resolving {
+                assertEquals(candidate, it)
+                probe.await()
+            },
+        )
+        model.edit("https://example.com/watch")
+        model.acceptWebCandidates(listOf(candidate, candidate), "Video di prova")
+
+        assertTrue(model.state.value.analyzing)
+        assertNull(model.state.value.video)
+        probe.complete(MediaResolution.Video(resolved, MediaFormat.MP4))
+        assertEquals(resolved, model.state.value.video?.url)
+        assertEquals(candidate, model.state.value.playbackSource)
+        assertEquals("Video di prova", model.state.value.title)
+    }
+
+    @Test fun singleWebCandidateDeniedByServerDoesNotOpenPlayback() {
+        val candidate = "https://cdn.example.com/restricted.mp4".toHttpUrl()
+        val model = LinkViewModel(resolving { MediaResolution.AccessDenied })
+        model.edit("https://example.com/watch")
+        model.acceptWebCandidates(listOf(candidate))
+
+        assertEquals(LinkError.AccessDenied, model.state.value.error)
+        assertNull(model.state.value.video)
+    }
+
     @Test fun webCandidatesAreFilteredAndRequireAnExplicitChoice() {
         val candidate = "https://cdn.example.com/clip.m3u8".toHttpUrl()
+        val alternative = "https://cdn.example.com/clip.mpd".toHttpUrl()
         val rejected = "https://127.0.0.1/clip.mp4".toHttpUrl()
         val checked = mutableListOf<HttpUrl>()
         val model = LinkViewModel(resolving {
@@ -165,9 +198,9 @@ class LinkViewModelTest {
             MediaResolution.Video(it, MediaFormat.HLS)
         })
         model.edit("https://example.com/watch")
-        model.acceptWebCandidates(listOf(candidate, rejected, candidate))
+        model.acceptWebCandidates(listOf(candidate, rejected, alternative, candidate))
 
-        assertEquals(listOf(candidate), model.state.value.candidates)
+        assertEquals(listOf(candidate, alternative), model.state.value.candidates)
         assertTrue(checked.isEmpty())
         model.selectCandidate(candidate)
         assertEquals(listOf(candidate), checked)
