@@ -49,7 +49,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          script: ./scripts/test-android-ci.sh
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -64,6 +64,7 @@ jobs:
           path: |
             app/build/test-results/testDebugUnitTest/*.xml
             app/build/outputs/androidTest-results/connected/debug/**/*.xml
+            app/build/ci-android-results/**/*.xml
           if-no-files-found: warn
 
   published-upgrade:
