@@ -462,6 +462,7 @@ private fun scanStatus(resolution: MediaResolution): String = when (resolution) 
     )
     MediaResolution.AccessDenied -> stringResource(R.string.home_scan_access_denied)
     MediaResolution.Unsupported -> stringResource(R.string.home_scan_unsupported)
+    MediaResolution.IncompatibleFormat -> stringResource(R.string.error_incompatible_format)
     MediaResolution.NetworkError -> stringResource(R.string.home_scan_network_error)
     MediaResolution.Blocked -> stringResource(R.string.home_scan_blocked)
 }

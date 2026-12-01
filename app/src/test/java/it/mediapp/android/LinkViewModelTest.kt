@@ -156,6 +156,30 @@ class LinkViewModelTest {
         assertEquals(page, model.state.value.input)
     }
 
+    @Test fun deniedW3SchoolsCandidateReturnsToOriginalWebPlayer() {
+        val page = "https://www.w3schools.com/html/html5_video.asp".toHttpUrl()
+        val mp4 = checkNotNull(page.resolve("mov_bbb.mp4"))
+        val ogg = checkNotNull(page.resolve("mov_bbb.ogg"))
+        val model = LinkViewModel(
+            resolver = resolving { MediaResolution.AccessDenied },
+            directResolver = resolving {
+                assertEquals(mp4, it)
+                MediaResolution.AccessDenied
+            },
+        )
+
+        model.openLink(page.toString())
+        assertNull(model.state.value.webFallbackPage)
+        model.acceptWebCandidates(listOf(mp4, ogg), sourcePage = page)
+        assertNull(model.state.value.webFallbackPage)
+        model.selectCandidate(mp4)
+
+        assertEquals(LinkError.AccessDenied, model.state.value.error)
+        assertEquals(page, model.state.value.webFallbackPage)
+        assertEquals(listOf(mp4, ogg), model.state.value.candidates)
+        assertNull(model.state.value.video)
+    }
+
     @Test fun singleWebCandidateOpensPlaybackOnlyAfterVerification() {
         val candidate = "https://cdn.example.com/clip.mp4".toHttpUrl()
         val resolved = "https://media.example.com/clip.mp4".toHttpUrl()

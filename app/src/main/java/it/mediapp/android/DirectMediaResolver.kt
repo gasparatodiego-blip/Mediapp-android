@@ -49,7 +49,16 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
         val source = body.source()
         source.request(PROBE_BYTES)
         val prefix = source.readByteArray(minOf(source.buffer.size, PROBE_BYTES))
-        val format = identifyFormat(prefix, contentType?.toString()) ?: return MediaResolution.Unsupported
+        val format = identifyFormat(prefix, contentType?.toString())
+        if (format == null) {
+            // Ogg is a media container, but it is outside the native playback profile.
+            val oggHeader = prefix.size >= 4 && String(prefix, 0, 4, Charsets.US_ASCII) == "OggS"
+            return if (contentType?.toString()?.substringBefore(';') == "video/ogg" && oggHeader) {
+                MediaResolution.IncompatibleFormat
+            } else {
+                MediaResolution.Unsupported
+            }
+        }
         return MediaResolution.Video(response.request.url, format)
     }
 

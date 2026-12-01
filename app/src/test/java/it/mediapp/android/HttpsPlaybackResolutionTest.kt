@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -82,6 +83,47 @@ class HttpsPlaybackResolutionTest {
         val invalid = analyze("http://example.com/unsafe")
         assertEquals(LinkError.Invalid, invalid.error)
         assertNull(invalid.video)
+    }
+
+    @Test fun distinguishesDeniedMp4OggAndHtmlResponsesWhenReturningToWebPlayer() = runBlocking {
+        val page = "https://www.w3schools.com/html/html5_video.asp".toHttpUrl()
+        val mp4 = checkNotNull(page.resolve("mov_bbb.mp4"))
+        val ogg = checkNotNull(page.resolve("mov_bbb.ogg"))
+        val invalid = checkNotNull(page.resolve("not-a-video"))
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertNull(request.header("Cookie"))
+            assertNull(request.header("Referer"))
+            assertNull(request.header("Authorization"))
+            val (code, mime, body) = when (request.url) {
+                mp4 -> Triple(403, "text/html", "<html>Denied</html>")
+                ogg -> Triple(200, "video/ogg", "OggS")
+                invalid -> Triple(200, "text/html", "<html>No video</html>")
+                else -> error("Unexpected fixture request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(code).message("Fixture").body(body.toResponseBody(mime.toMediaType())).build()
+        }.build()
+        val direct = DirectMediaResolver(client)
+        val model = LinkViewModel(HtmlMediaResolver(client, direct), direct)
+        try {
+            model.edit(page.toString())
+            model.acceptWebCandidates(listOf(mp4, ogg, invalid), sourcePage = page)
+            for ((source, error) in listOf(
+                mp4 to LinkError.AccessDenied,
+                ogg to LinkError.IncompatibleFormat,
+                invalid to LinkError.InvalidSource,
+            )) {
+                model.selectCandidate(source)
+                val result = withTimeout(5_000) { model.state.first { !it.analyzing } }
+                assertEquals(error, result.error)
+                assertEquals(page, result.webFallbackPage)
+                assertNull(result.video)
+            }
+        } finally {
+            model.cancel()
+            client.dispatcher.executorService.shutdown()
+        }
     }
 
     // Public sample URLs are stable identifiers. The HTTPS responses are supplied in-process.
