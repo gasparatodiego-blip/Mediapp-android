@@ -40,6 +40,39 @@ import org.junit.runner.RunWith
 class CatalogJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun addsCatalogThenChoosesAndPlaysAFilm() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library)
+        compose.setContent {
+            MediappScreen(link, search, SourceScanner(resolver), client, window)
+        }
+
+        compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_sources)))
+            .performClick()
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val sourceField = hasSetTextAction() and hasText(label(R.string.home_source_url))
+        content.performScrollToNode(sourceField)
+        compose.onNode(sourceField).performTextInput("https://archive.org/details/prelinger")
+        content.performScrollToNode(hasText(label(R.string.home_add_source)))
+        compose.onNodeWithText(label(R.string.home_add_source)).performClick()
+        content.performScrollToNode(hasText(label(R.string.search_catalog_browse)))
+        compose.onNodeWithText(label(R.string.search_catalog_browse)).performClick()
+        compose.waitUntil(10_000) { search.state.value.report?.results?.any { it.title == TITLE } == true }
+        val card = hasTestTag("remote-search-result:$PAGE")
+        content.performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText(TITLE)).performClick()
+        compose.onNodeWithText("Trama di collaudo").assertExists()
+        compose.onNodeWithText(label(R.string.search_catalog_play)).performClick()
+        compose.waitUntil(15_000) {
+            compose.runOnUiThread { playerView(window.decorView)?.player?.currentPosition?.let { it > 250 } == true }
+        }
+    }
+
     @Test fun searchesTwoCatalogsAndRestoresAPlayedFavoriteFromDisk() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_journey_test", Context.MODE_PRIVATE)
@@ -131,6 +164,10 @@ class CatalogJourneyTest {
             val body = when (url.encodedPath) {
                 "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
                 "/w/api.php" -> COMMONS_JSON.toResponseBody("application/json".toMediaType())
+                "/services/img/phase6-film" -> {
+                    response.code(404)
+                    "".toResponseBody("text/plain".toMediaType())
+                }
                 "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                     .toResponseBody("text/html".toMediaType())
                 "/fixture.mp4" -> {
@@ -162,7 +199,7 @@ class CatalogJourneyTest {
         const val TITLE = "Film di collaudo"
         const val ARCHIVE_JSON = """
           {"responseHeader":{"status":0},"response":{"docs":[
-            {"identifier":"phase6-film","title":"Film di collaudo",
+            {"identifier":"phase6-film","title":"Film di collaudo","description":"<b>Trama di collaudo</b>","year":1935,
              "licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"}]}}
         """
         const val COMMONS_JSON = """
