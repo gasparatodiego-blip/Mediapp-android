@@ -8,6 +8,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -73,15 +74,7 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
 
         val completed = Channel<Pair<Int, SourceAnswer>>(pending.size)
         pending.forEachIndexed { index, (_, request) ->
-            launch {
-                val answer = try {
-                    request.await()
-                } catch (_: CancellationException) {
-                    ensureActive()
-                    SourceAnswer(SearchSourceStatus.NetworkError)
-                }
-                completed.send(index to answer)
-            }
+            launch { completed.send(index to request.awaitAnswer()) }
         }
         val answers = arrayOfNulls<SourceAnswer>(pending.size)
         var report = SearchReport(emptyList(), emptyList())
@@ -99,6 +92,13 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
             onProgress(report)
         }
         report
+    }
+
+    private suspend fun Deferred<SourceAnswer>.awaitAnswer(): SourceAnswer = try {
+        await()
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        SourceAnswer(SearchSourceStatus.NetworkError)
     }
 
     private suspend fun queryProvider(provider: SearchProvider, scope: HttpUrl, text: String): SourceAnswer =
