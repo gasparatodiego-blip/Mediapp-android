@@ -46,3 +46,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Compatibilità multisito
 
 `Mediapp-0.1.0-0935717-samsung-multisite-debug.apk` rileva metadati VideoObject e propone la WebView per i player incorporati. Build, lint, 73 test JVM, firma e allineamento verificati. [PR #58](https://github.com/gasparatodiego-blip/Mediapp-android/pull/58)
+
+## Ricerca multisito
+
+`Mediapp-0.1.0-ae7da18-samsung-search-debug.apk` aggiunge ricerca su Wikimedia Commons e Internet Archive Prelinger, con risultati che aprono il resolver. Build, lint, 82 test JVM, firma e allineamento verificati. [PR #59](https://github.com/gasparatodiego-blip/Mediapp-android/pull/59)
