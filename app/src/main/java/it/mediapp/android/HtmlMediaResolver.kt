@@ -46,8 +46,8 @@ internal class HtmlMediaResolver(client: OkHttpClient, private val direct: Media
     }
 
     private fun inspectPage(response: Response): MediaResolution {
+        deniedMediaResolution(response.code, response.request.url)?.let { return it }
         when (response.code) {
-            401, 403, 451 -> return MediaResolution.AccessDenied
             408, 429, in 500..599 -> return MediaResolution.NetworkError
             200 -> Unit
             else -> return MediaResolution.Unsupported

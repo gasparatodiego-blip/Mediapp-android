@@ -35,7 +35,7 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
     }
 
     private fun inspect(response: Response): MediaResolution {
-        if (response.code in setOf(401, 403, 451)) return MediaResolution.AccessDenied
+        deniedMediaResolution(response.code, response.request.url)?.let { return it }
         if (response.code == 408 || response.code == 429 || response.code >= 500) return MediaResolution.NetworkError
         if (response.code !in setOf(200, 206)) return MediaResolution.Unsupported
         if (response.code == 206 &&
@@ -65,6 +65,20 @@ internal class DirectMediaResolver(client: OkHttpClient) : MediaResolver {
     private fun networkFailure(error: IOException): MediaResolution =
         if (error is BlockedMediaRequest) MediaResolution.Blocked else MediaResolution.NetworkError
 }
+
+/** Only an ordinary public web-page navigation can follow a denied native probe. */
+internal fun deniedMediaResolution(status: Int, url: HttpUrl): MediaResolution? = when (status) {
+    401, 403 -> if (url.canOpenAsWebPage()) MediaResolution.PageProbeDenied else MediaResolution.AccessDenied
+    451 -> MediaResolution.AccessDenied
+    else -> null
+}
+
+internal fun HttpUrl.canOpenAsWebPage(): Boolean =
+    MediaUrlPolicy.allows(this) &&
+        pathSegments.last().substringAfterLast('.', "").lowercase() in WEB_PAGE_EXTENSIONS
+
+private val WEB_PAGE_EXTENSIONS = setOf("", "html", "htm", "asp", "aspx", "jsp", "php", "shtml", "cgi")
+
 
 private val FIRST_BYTE_RANGE = Regex("""bytes 0+-([0-9]+)/([0-9]+|\*)""", RegexOption.IGNORE_CASE)
 

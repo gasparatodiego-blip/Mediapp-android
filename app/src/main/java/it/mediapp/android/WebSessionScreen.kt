@@ -93,6 +93,7 @@ internal fun WebSessionScreen(
     onCandidates: (List<HttpUrl>, String?, HttpUrl) -> Unit,
     modifier: Modifier = Modifier,
     fallbackMessage: Int? = null,
+    scanOnOpen: Boolean = false,
 ) {
     key(pageUrl) {
         val state = remember { WebSessionState(pageUrl) }
@@ -126,6 +127,14 @@ internal fun WebSessionScreen(
             if (activeScan != null) {
                 delay(SCAN_TIMEOUT_MILLIS)
                 state.scanTimedOut(activeScan)
+            }
+        }
+
+        var automaticallyScanned by remember { mutableStateOf(false) }
+        LaunchedEffect(scanOnOpen, state.ready) {
+            if (scanOnOpen && state.ready && !automaticallyScanned) {
+                automaticallyScanned = true
+                state.scan { urls, title, sourcePage -> latestCandidates(urls, title, sourcePage) }
             }
         }
 
@@ -372,7 +381,12 @@ private fun createSessionView(
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (request.isForMainFrame) state.loadFailed()
+            if (!request.isForMainFrame) return
+            val reason = when (response.statusCode) {
+                401, 403, 451 -> R.string.web_session_access_denied
+                else -> R.string.web_session_load_failed
+            }
+            state.loadFailed(reason)
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) = handler.cancel()
