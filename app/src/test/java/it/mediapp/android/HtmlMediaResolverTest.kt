@@ -90,6 +90,24 @@ class HtmlMediaResolverTest {
         )
     }
 
+    @Test fun acceptsExplicitHttpsOpenGraphVideoWithoutSeparateSecureTag() {
+        for ((property, type) in listOf(
+            "og:video" to "video/mp4",
+            "og:video:url" to "application/vnd.apple.mpegurl",
+            "og:video" to "application/dash+xml",
+        )) {
+            val html = """
+                <head>
+                    <meta property="$property" content="https://media.example.net/stream">
+                    <meta property="og:video:type" content="$type">
+                </head>
+            """.trimIndent()
+            assertEquals(listOf("https://media.example.net/stream".toHttpUrl()), extractVideoUrls(html, page))
+            assertTrue(extractVideoUrls(html.replace(type, "text/html"), page).isEmpty())
+            assertTrue(extractVideoUrls(html.replace("https:", "http:"), page).isEmpty())
+        }
+    }
+
     @Test fun rejectsOpenGraphVideoThatFailsUrlOrFormatPolicy() {
         listOf("http://media.example.net/clip.mp4", "https://127.0.0.1/clip.mp4", "clip.mp4").forEach { url ->
             val html = """<head><meta property="og:video:secure_url" content="$url"></head>"""
