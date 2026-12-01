@@ -157,7 +157,7 @@ internal class MediappLibrary(
         private fun parseLegacyEntry(line: String): LibraryEntry? {
             val parts = line.split('\t', limit = 3)
             if (parts.size != 3 || parts[1] !in setOf("0", "1")) return null
-            return LibraryEntry(storableUrl(parts[0]) ?: return null, sanitizeWebPageTitle(parts[2]), parts[1] == "1", saved = true)
+            return LibraryEntry(storableUrl(parts[0]) ?: return null, sanitizeWebPageTitle(parts[2]), parts[1] == "1", saved = true, watched = true)
         }
     }
 }

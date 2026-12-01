@@ -75,6 +75,12 @@ internal class LinkViewModel(
         verifyCandidate(url, state)
     }
 
+    fun chooseAnotherSource() {
+        val state = mutableState.value
+        if (state.video == null || state.candidates.size < 2) return
+        mutableState.value = LinkState(state.input, candidates = state.candidates, title = state.title)
+    }
+
     fun retryPlayback() {
         val state = mutableState.value
         val url = state.retryUrl ?: return

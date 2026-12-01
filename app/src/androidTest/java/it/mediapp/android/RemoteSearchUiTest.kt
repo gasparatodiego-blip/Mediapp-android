@@ -3,6 +3,8 @@ package it.mediapp.android
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -59,15 +61,14 @@ class RemoteSearchUiTest {
         val content = compose.onNodeWithTag("mediapp_screen_content")
         content.performScrollToNode(hasText("Tempo di attesa scaduto"))
         compose.onNodeWithText("Tempo di attesa scaduto").assertIsDisplayed()
-        content.performScrollToNode(hasText("Salva in libreria"))
-        compose.onNodeWithText("Salva in libreria").performClick()
-        content.performScrollToNode(hasText("Rimuovi dalla libreria"))
-        compose.onNodeWithText("Rimuovi dalla libreria").assertIsDisplayed()
+        val card = hasTestTag("remote-search-result:$page")
+        content.performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText("Salva in libreria")).performClick()
+        compose.onNode(hasAnyAncestor(card) and hasText("Rimuovi dalla libreria")).assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(LibraryEntry(page, title, saved = true), store.entries.value.single())
         }
-        content.performScrollToNode(hasText(title))
-        compose.onNodeWithText(title).performClick()
+        compose.onNode(card).performClick()
 
         compose.runOnIdle { assertEquals(page, opened) }
     }

@@ -69,11 +69,11 @@ class MediappLibraryTest {
         assertEquals("Dal catalogo", played.title)
     }
 
-    @Test fun legacyItemsRetainTitlesAndFavoritesWithoutInventingPlayback() {
+    @Test fun legacyItemsRetainTitlesFavoritesAndHistory() {
         val url = "https://example.com/legacy"
         preferences["entries_v1"] = "$url\t1\tVideo precedente"
         val library = openLibrary()
-        assertEquals(LibraryEntry(url, "Video precedente", favorite = true, saved = true),
+        assertEquals(LibraryEntry(url, "Video precedente", favorite = true, saved = true, watched = true),
             library.entries.value.single())
         library.record(url, null)
         assertTrue(openLibrary().entries.value.single().watched)

@@ -376,6 +376,11 @@ class LinkViewModelTest {
         reopened.playbackCompleted(resumed)
         assertEquals(0L, store().entry(page)?.positionMs)
         assertTrue(requireNotNull(store().entry(page)).watched)
+        reopened.chooseAnotherSource()
+        assertEquals(listOf(first, chosen), reopened.state.value.candidates)
+        reopened.selectCandidate(first)
+        assertEquals(first, reopened.state.value.playbackSource)
+        assertEquals(0L, reopened.resumePosition(reopened.state.value))
     }
 
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =

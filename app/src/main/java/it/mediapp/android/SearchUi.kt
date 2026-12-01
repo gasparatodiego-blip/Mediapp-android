@@ -19,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -130,7 +131,11 @@ private fun SearchResultCard(
     onToggleSaved: (String, String?) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
 ) {
-    Card(onClick = { onOpen(result.pageUrl.toString()) }, modifier = Modifier.fillMaxWidth()) {
+    val url = result.pageUrl.toString()
+    Card(
+        onClick = { onOpen(url) },
+        modifier = Modifier.fillMaxWidth().testTag("remote-search-result:$url"),
+    ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -146,7 +151,6 @@ private fun SearchResultCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val url = result.pageUrl.toString()
             if (MediappLibrary.storableUrl(url) != null) {
                 TextButton(onClick = { onToggleSaved(url, result.title) }) {
                     Text(stringResource(if (entry?.saved == true) R.string.home_unsave else R.string.home_save))

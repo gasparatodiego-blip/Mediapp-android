@@ -355,6 +355,11 @@ private fun LinkScreen(
                             Text(stringResource(if (entry?.favorite == true) R.string.home_unfavorite else R.string.home_favorite))
                         }
                     }
+                    if (state.candidates.size > 1) {
+                        TextButton(onClick = model::chooseAnotherSource) {
+                            Text(stringResource(R.string.choose_another_source))
+                        }
+                    }
                     TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
                 }
             }
