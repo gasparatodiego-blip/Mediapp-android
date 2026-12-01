@@ -347,6 +347,42 @@ class LinkViewModelTest {
         assertEquals(0L, model.resumePosition(active))
     }
 
+    @Test fun resolvesTheSameCandidateAndResumesFromDiskAfterReopeningThePage() {
+        val page = "https://archive.org/details/example-film"
+        val first = "https://example.com/a.mp4".toHttpUrl()
+        val chosen = "https://example.com/b.mp4".toHttpUrl()
+        val preferences = mutableMapOf<String, String>()
+        fun store() = MediappLibrary(preferences::get) { key, value -> preferences[key] = value }
+        fun openModel() = LinkViewModel(
+            resolving { MediaResolution.Candidates(listOf(first, chosen), "Film") },
+            resolving { MediaResolution.Video(it, MediaFormat.MP4) },
+            store(),
+        )
+
+        val original = openModel()
+        original.openLink(page)
+        original.selectCandidate(chosen)
+        assertTrue(store().entries.value.isEmpty())
+        val playback = original.state.value
+        original.playbackStarted(playback)
+        original.savePosition(playback, 13_000, 40_000)
+
+        val reopened = openModel()
+        reopened.openLink(page)
+        val resumed = reopened.state.value
+        assertEquals(chosen, resumed.playbackSource)
+        assertEquals(13_000L, reopened.resumePosition(resumed))
+        reopened.playbackStarted(resumed)
+        reopened.playbackCompleted(resumed)
+        assertEquals(0L, store().entry(page)?.positionMs)
+        assertTrue(requireNotNull(store().entry(page)).watched)
+        reopened.chooseAnotherSource()
+        assertEquals(listOf(first, chosen), reopened.state.value.candidates)
+        reopened.selectCandidate(first)
+        assertEquals(first, reopened.state.value.playbackSource)
+        assertEquals(0L, reopened.resumePosition(reopened.state.value))
+    }
+
     private fun resolving(resolve: suspend (HttpUrl) -> MediaResolution): MediaResolver =
         object : MediaResolver {
             override suspend fun resolve(url: HttpUrl): MediaResolution = resolve.invoke(url)

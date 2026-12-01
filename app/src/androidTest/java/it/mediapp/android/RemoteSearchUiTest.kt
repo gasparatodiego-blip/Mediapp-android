@@ -1,6 +1,10 @@
 package it.mediapp.android
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,12 +28,15 @@ class RemoteSearchUiTest {
         val page = "https://archive.org/details/example-film"
         val title = "Esempio di film"
         var opened: String? = null
+        val preferences = mutableMapOf<String, String>()
+        val store = MediappLibrary(preferences::get) { key, value -> preferences[key] = value }
         compose.setContent {
+            val library by store.entries.collectAsState()
             HomeScreen(
-                library = emptyList(),
+                library = library,
                 sources = listOf(archive, commons),
                 onOpenLink = { opened = it },
-                onToggleFavorite = {},
+                onToggleFavorite = store::toggleFavorite,
                 onAddSource = { false },
                 onRemoveSource = {},
                 scanResults = emptyList(),
@@ -47,14 +54,21 @@ class RemoteSearchUiTest {
                     ),
                 ),
                 onSearch = {},
+                onToggleSaved = store::toggleSaved,
             )
         }
 
         val content = compose.onNodeWithTag("mediapp_screen_content")
         content.performScrollToNode(hasText("Tempo di attesa scaduto"))
         compose.onNodeWithText("Tempo di attesa scaduto").assertIsDisplayed()
-        content.performScrollToNode(hasText(title))
-        compose.onNodeWithText(title).performClick()
+        val card = hasTestTag("remote-search-result:$page")
+        content.performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText("Salva in libreria")).performClick()
+        compose.onNode(hasAnyAncestor(card) and hasText("Rimuovi dalla libreria")).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(LibraryEntry(page, title, saved = true), store.entries.value.single())
+        }
+        compose.onNode(hasAnyAncestor(card) and hasText(title)).performClick()
 
         compose.runOnIdle { assertEquals(page, opened) }
     }

@@ -40,4 +40,9 @@
     <string name="home_scan_unsupported">Nessun video compatibile</string>
     <string name="home_scan_network_error">Errore di rete</string>
     <string name="home_scan_blocked">Indirizzo bloccato</string>
+    <string name="home_save">Salva in libreria</string>
+    <string name="home_unsave">Rimuovi dalla libreria</string>
+    <string name="home_resume">Riprendi</string>
+    <string name="home_no_resume">Nessun video da riprendere.</string>
+    <string name="home_resume_position">Riprendi da %1$d:%2$02d</string>
 </resources>

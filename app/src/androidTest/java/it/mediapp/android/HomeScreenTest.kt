@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,13 +56,15 @@ class HomeScreenTest {
     @Test fun analyzesAnEnteredLinkFromSources() {
         val input = "http://example.com/video.mp4"
         section(R.string.home_tab_sources).performClick()
-        compose.onNode(hasSetTextAction() and hasText(label(R.string.home_source_url)))
+        val sourceField = hasSetTextAction() and hasText(label(R.string.home_source_url))
+        compose.onNode(sourceField)
             .performTextInput(input)
         compose.onNodeWithText(label(R.string.analyze)).performClick()
-        compose.onNodeWithText(label(R.string.error_invalid)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.error_invalid)).performScrollTo().assertIsDisplayed()
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.onNode(hasSetTextAction() and hasText(label(R.string.home_source_url))).assertIsDisplayed()
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(sourceField)
+        compose.onNode(sourceField).assertIsDisplayed()
     }
 
     @Test fun analyzesTheHomeLinkOnTheFirstTap() {

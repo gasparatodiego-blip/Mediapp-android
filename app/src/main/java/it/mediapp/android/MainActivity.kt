@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
     private val model by lazy {
         val factory = viewModelFactory {
             initializer {
-                LinkViewModel(mediaResolver, directResolver)
+                LinkViewModel(mediaResolver, directResolver, MediappLibrary(applicationContext))
             }
         }
         ViewModelProvider(this, factory)[LinkViewModel::class.java]
@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
         }
         ViewModelProvider(this, factory)[SearchViewModel::class.java]
     }
-    private val library by lazy { MediappLibrary(applicationContext) }
+    private val library get() = requireNotNull(model.library)
     private var shareRevision by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,7 +143,11 @@ class MainActivity : ComponentActivity() {
                             showLink = false
                         }
                         BackHandler(onBack = goHome)
-                        LinkScreen(state, model, client, window, goHome, library::record)
+                        val entries by library.entries.collectAsStateWithLifecycle()
+                        LinkScreen(
+                            state, model, client, window, goHome, entries,
+                            library::toggleSaved, library::toggleFavorite,
+                        )
                     } else {
                         val entries by library.entries.collectAsStateWithLifecycle()
                         val searchState by searchModel.state.collectAsStateWithLifecycle()
@@ -159,6 +163,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenScanResult = { openLink(it.source.url) },
                                 onOpenLink = openLink,
                                 onToggleFavorite = library::toggleFavorite,
+                                onToggleSaved = library::toggleSaved,
                                 onAddSource = { url ->
                                     library.addSource(url).also { added ->
                                         if (added) {
@@ -200,7 +205,9 @@ private fun LinkScreen(
     client: OkHttpClient,
     window: Window,
     onHome: () -> Unit,
-    onPlaybackStarted: (String, String?) -> Unit,
+    entries: List<LibraryEntry>,
+    onToggleSaved: (String, String?) -> Unit,
+    onToggleFavorite: (String, String?) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     var browserPage by remember { mutableStateOf<HttpUrl?>(null) }
@@ -327,7 +334,7 @@ private fun LinkScreen(
                     initialPositionMs = model.resumePosition(state),
                     onPosition = { position, duration -> model.savePosition(state, position, duration) },
                     onCompleted = { model.playbackCompleted(state) },
-                    onStarted = { onPlaybackStarted(state.input, state.title) },
+                    onStarted = { model.playbackStarted(state) },
                     onError = { error -> model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null) },
                 )
                 TextButton(onClick = {
@@ -339,6 +346,20 @@ private fun LinkScreen(
                     ))
                 }
                 if (!fullscreen) {
+                    MediappLibrary.storableUrl(state.input)?.let { url ->
+                        val entry = entries.firstOrNull { it.url == url }
+                        TextButton(onClick = { onToggleSaved(url, state.title) }) {
+                            Text(stringResource(if (entry?.saved == true) R.string.home_unsave else R.string.home_save))
+                        }
+                        TextButton(onClick = { onToggleFavorite(url, state.title) }) {
+                            Text(stringResource(if (entry?.favorite == true) R.string.home_unfavorite else R.string.home_favorite))
+                        }
+                    }
+                    if (state.candidates.size > 1) {
+                        TextButton(onClick = model::chooseAnotherSource) {
+                            Text(stringResource(R.string.choose_another_source))
+                        }
+                    }
                     TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
                 }
             }
@@ -367,8 +388,10 @@ private fun VideoPlayer(
             if (initialPositionMs > 0) seekTo(initialPositionMs)
         }
     }
+    var started by remember(player) { mutableStateOf(false) }
+    var completed by remember(player) { mutableStateOf(false) }
     fun savePosition() {
-        if (player.playbackState != Player.STATE_ENDED) {
+        if (started && !completed && player.playbackState != Player.STATE_ENDED) {
             onPosition(player.currentPosition, player.duration)
         }
     }
@@ -391,10 +414,10 @@ private fun VideoPlayer(
         }
     }
     DisposableEffect(player, lifecycle) {
-        var started = false
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && !started) {
+                if (isPlaying && (!started || completed)) {
+                    completed = false
                     started = true
                     onStarted()
                 }
@@ -405,7 +428,8 @@ private fun VideoPlayer(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
+                if (playbackState == Player.STATE_ENDED && started) {
+                    completed = true
                     onCompleted()
                 }
             }
