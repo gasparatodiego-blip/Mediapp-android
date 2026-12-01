@@ -1,6 +1,9 @@
 package it.mediapp.android
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,8 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -20,9 +27,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,22 +40,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-private enum class HomeTab(val label: Int) {
-    Start(R.string.home_tab_start),
-    Library(R.string.home_tab_library),
-    Favorites(R.string.home_tab_favorites),
-    History(R.string.home_tab_history),
-    Sources(R.string.home_tab_sources),
+private enum class HomeTab(val label: Int, val icon: Int) {
+    Start(R.string.home_tab_start, R.drawable.nav_start),
+    Library(R.string.home_tab_library, R.drawable.nav_library),
+    Favorites(R.string.home_tab_favorites, R.drawable.nav_favorites),
+    History(R.string.home_tab_history, R.drawable.nav_history),
+    Sources(R.string.home_tab_sources, R.drawable.nav_sources),
 }
 
 @Composable
@@ -67,7 +84,14 @@ internal fun HomeScreen(
     var search by remember { mutableStateOf("") }
     var sourceInput by remember { mutableStateOf("") }
     var sourceError by remember { mutableStateOf(false) }
+    var sourceAdded by remember { mutableStateOf(false) }
+    val listState = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }
     val focus = LocalFocusManager.current
+    val changeTab: (HomeTab) -> Unit = {
+        focus.clearFocus()
+        tab = it
+    }
+    BackHandler(enabled = tab != HomeTab.Start) { changeTab(HomeTab.Start) }
     val resultsByUrl = remember(scanResults) { scanResults.associateBy { it.source.url } }
     val visibleEntries = remember(library, tab, search) {
         val selection = when (tab) {
@@ -90,7 +114,8 @@ internal fun HomeScreen(
         onOpenLink(linkInput.trim())
     }
     val addSource = {
-        if (onAddSource(sourceInput.trim())) {
+        sourceAdded = onAddSource(sourceInput.trim())
+        if (sourceAdded) {
             sourceInput = ""
             sourceError = false
             focus.clearFocus()
@@ -104,41 +129,43 @@ internal fun HomeScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(Modifier.safeDrawingPadding().imePadding()) {
-            Text(
-                text = stringResource(R.string.app_name),
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            ScrollableTabRow(
-                selectedTabIndex = tab.ordinal,
-                edgePadding = 12.dp,
-                containerColor = MaterialTheme.colorScheme.background,
-            ) {
-                HomeTab.entries.forEach { page ->
-                    Tab(
-                        selected = tab == page,
-                        onClick = {
-                            focus.clearFocus()
-                            tab = page
-                        },
-                        text = { Text(stringResource(page.label)) },
-                    )
-                }
-            }
-
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("mediapp_screen_content"),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (tab != HomeTab.Start) {
+                    item {
+                        Text(
+                            stringResource(if (tab == HomeTab.Sources) R.string.home_sources_title else tab.label),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 when (tab) {
                     HomeTab.Start -> {
+                        item { LinkEntryCard(linkInput, { linkInput = it }, openInput) }
                         item {
-                            LinkEntryCard(linkInput, { linkInput = it }, openInput)
+                            OutlinedButton(
+                                onClick = { changeTab(HomeTab.Sources) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                            ) { Text(stringResource(R.string.home_sources_title)) }
                         }
-                        if (visibleEntries.isNotEmpty()) {
-                            item { Text(stringResource(R.string.home_recent), style = MaterialTheme.typography.titleLarge) }
+                        item {
+                            HomeShelf(R.string.home_continue, R.string.home_no_history, library.take(3),
+                                { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite)
+                        }
+                        item {
+                            HomeShelf(R.string.home_your_library, R.string.home_no_library, library.take(3),
+                                { changeTab(HomeTab.Library) }, onOpenLink, onToggleFavorite)
+                        }
+                        item {
+                            HomeShelf(R.string.home_tab_favorites, R.string.home_no_favorites,
+                                library.filter(LibraryEntry::favorite).take(3),
+                                { changeTab(HomeTab.Favorites) }, onOpenLink, onToggleFavorite)
                         }
                     }
                     HomeTab.Sources -> {
@@ -148,6 +175,7 @@ internal fun HomeScreen(
                                 onValueChange = {
                                     sourceInput = it
                                     sourceError = false
+                                    sourceAdded = false
                                 },
                                 label = { Text(stringResource(R.string.home_source_url)) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -163,7 +191,22 @@ internal fun HomeScreen(
                             )
                         }
                         item {
-                            Button(onClick = addSource) { Text(stringResource(R.string.home_add_source)) }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Button(
+                                    onClick = {
+                                        focus.clearFocus()
+                                        onOpenLink(sourceInput.trim())
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = sourceInput.isNotBlank(),
+                                ) { Text(stringResource(R.string.analyze)) }
+                                OutlinedButton(onClick = addSource, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.home_add_source))
+                                }
+                                if (sourceAdded) {
+                                    Text(stringResource(R.string.home_source_added), color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         }
                         item {
                             OutlinedButton(
@@ -198,7 +241,7 @@ internal fun HomeScreen(
 
                 if (tab == HomeTab.Sources) {
                     if (sources.isEmpty()) item { HomeEmpty(R.string.home_no_sources) }
-                    items(sources) { source ->
+                    items(sources, key = SavedSource::url) { source ->
                         val result = resultsByUrl[source.url]
                         val resolution = result?.resolution
                         val resultAction = when (resolution) {
@@ -223,8 +266,8 @@ internal fun HomeScreen(
                             onAction = { onRemoveSource(source.url) },
                         )
                     }
-                } else {
-                    if (tab != HomeTab.Start && visibleEntries.isEmpty()) {
+                } else if (tab != HomeTab.Start) {
+                    if (visibleEntries.isEmpty()) {
                         val message = if (search.isNotBlank()) R.string.home_no_results else when (tab) {
                             HomeTab.Favorites -> R.string.home_no_favorites
                             HomeTab.History -> R.string.home_no_history
@@ -232,17 +275,30 @@ internal fun HomeScreen(
                         }
                         item { HomeEmpty(message) }
                     }
-                    items(visibleEntries) { entry ->
-                        val host = displayHost(entry.url)
-                        val title = entry.title.orEmpty().ifBlank { host }
-                        SavedLinkCard(
-                            title = title,
-                            host = if (title == host) entry.url.removePrefix("https://") else host,
-                            onOpen = { onOpenLink(entry.url) },
-                            action = if (entry.favorite) R.string.home_unfavorite else R.string.home_favorite,
-                            onAction = { onToggleFavorite(entry.url) },
-                        )
+                    items(visibleEntries, key = LibraryEntry::url) { entry ->
+                        LibraryCard(entry, onOpenLink, onToggleFavorite)
                     }
+                }
+            }
+            NavigationBar(
+                modifier = Modifier.testTag("mediapp_bottom_navigation"),
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                HomeTab.entries.forEach { page ->
+                    NavigationBarItem(
+                        selected = tab == page,
+                        onClick = { changeTab(page) },
+                        icon = { Icon(painterResource(page.icon), contentDescription = null) },
+                        label = {
+                            Text(stringResource(page.label), fontSize = 10.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                    )
                 }
             }
         }
@@ -251,27 +307,72 @@ internal fun HomeScreen(
 
 @Composable
 private fun LinkEntryCard(input: String, onInputChange: (String) -> Unit, onOpen: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF3C2466), Color(0xFF211633))))
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(stringResource(R.string.home_link_prompt), style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                value = input,
-                onValueChange = onInputChange,
-                label = { Text(stringResource(R.string.video_url)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onOpen() }),
-            )
-            Button(onClick = onOpen) { Text(stringResource(R.string.analyze)) }
+        Icon(painterResource(R.drawable.nav_start), contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.home_link_prompt), style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface)
+        OutlinedTextField(
+            value = input,
+            onValueChange = onInputChange,
+            label = { Text(stringResource(R.string.video_url)) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { onOpen() }),
+        )
+        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+            Text(stringResource(R.string.analyze))
         }
     }
+}
+
+@Composable
+private fun HomeShelf(
+    title: Int,
+    emptyMessage: Int,
+    entries: List<LibraryEntry>,
+    onBrowse: () -> Unit,
+    onOpen: (String) -> Unit,
+    onFavorite: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBrowse) { Text(stringResource(R.string.home_see_all)) }
+        }
+        if (entries.isEmpty()) {
+            HomeEmpty(emptyMessage)
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(entries, key = LibraryEntry::url) { entry ->
+                    Box(Modifier.width(250.dp)) { LibraryCard(entry, onOpen, onFavorite) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryCard(entry: LibraryEntry, onOpen: (String) -> Unit, onFavorite: (String) -> Unit) {
+    val host = displayHost(entry.url)
+    val title = entry.title.orEmpty().ifBlank { host }
+    SavedLinkCard(
+        title = title,
+        host = if (title == host) entry.url.removePrefix("https://") else host,
+        onOpen = { onOpen(entry.url) },
+        action = if (entry.favorite) R.string.home_unfavorite else R.string.home_favorite,
+        onAction = { onFavorite(entry.url) },
+    )
 }
 
 @Composable
@@ -299,7 +400,7 @@ private fun SavedLinkCard(
             if (status != null) {
                 Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column {
                 OutlinedButton(onClick = onOpen) { Text(stringResource(openLabel)) }
                 TextButton(onClick = onAction) { Text(stringResource(action)) }
             }
@@ -324,7 +425,18 @@ private fun scanStatus(resolution: MediaResolution): String = when (resolution) 
 
 @Composable
 private fun HomeEmpty(message: Int) {
-    Text(stringResource(message), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Text(
+            stringResource(message),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 private fun displayHost(url: String): String = url.toHttpUrlOrNull()?.host.orEmpty()

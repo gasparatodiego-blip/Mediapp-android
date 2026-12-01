@@ -6,8 +6,10 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -24,6 +26,8 @@ class HomeScreenTest {
         section(R.string.home_tab_library).performClick()
         compose.onNode(hasSetTextAction() and hasText(label(R.string.home_search))).assertIsDisplayed()
 
+        section(R.string.home_tab_start).performClick()
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToIndex(4)
         section(R.string.home_tab_sources).performClick()
         compose.onNode(hasSetTextAction() and hasText(label(R.string.home_source_url))).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.home_no_sources)).assertExists()
@@ -31,6 +35,31 @@ class HomeScreenTest {
 
         section(R.string.home_tab_start).performClick()
         linkField().assertIsDisplayed()
+    }
+
+    @Test fun bottomNavigationOpensFavoritesAndHistoryAndBackReturnsHome() {
+        compose.onNodeWithTag("mediapp_bottom_navigation").assertIsDisplayed()
+
+        section(R.string.home_tab_favorites).performClick()
+        compose.onNodeWithText(label(R.string.home_no_favorites)).assertIsDisplayed()
+
+        section(R.string.home_tab_history).performClick()
+        compose.onNodeWithText(label(R.string.home_no_history)).assertIsDisplayed()
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        linkField().assertIsDisplayed()
+    }
+
+    @Test fun analyzesAnEnteredLinkFromSources() {
+        val input = "http://example.com/video.mp4"
+        section(R.string.home_tab_sources).performClick()
+        compose.onNode(hasSetTextAction() and hasText(label(R.string.home_source_url)))
+            .performTextInput(input)
+        compose.onNodeWithText(label(R.string.analyze)).performClick()
+        compose.onNodeWithText(label(R.string.error_invalid)).assertIsDisplayed()
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNode(hasSetTextAction() and hasText(label(R.string.home_source_url))).assertIsDisplayed()
     }
 
     @Test fun analyzesTheHomeLinkOnTheFirstTap() {

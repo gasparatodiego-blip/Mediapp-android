@@ -6,7 +6,11 @@
     <string name="home_tab_history">Cronologia</string>
     <string name="home_tab_sources">Sorgenti</string>
     <string name="home_link_prompt">Riproduci da un link</string>
-    <string name="home_recent">Visti di recente</string>
+    <string name="home_continue">Continua a guardare</string>
+    <string name="home_your_library">La tua libreria</string>
+    <string name="home_sources_title">Sorgenti &amp; Aggiungi</string>
+    <string name="home_see_all">Vedi tutto</string>
+    <string name="home_source_added">Sorgente aggiunta.</string>
     <string name="home_search">Cerca nella libreria</string>
     <string name="home_source_url">URL della sorgente</string>
     <string name="home_add_source">Aggiungi sorgente</string>
