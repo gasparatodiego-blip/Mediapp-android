@@ -51,6 +51,7 @@ internal fun LazyListScope.remoteSearchItems(
     onCancelSearch: () -> Unit,
     artworkClient: OkHttpClient? = null,
     onReloadCatalog: (SavedSource) -> Unit = {},
+    onPlayCatalogItem: (String) -> Unit = onOpen,
 ) {
     item(key = "remote-search-input") {
         RemoteSearchInput(input, onInputChange, state, hasSources, onSubmit)
@@ -95,7 +96,8 @@ internal fun LazyListScope.remoteSearchItems(
         items(report.results, key = { "remote-search-result:${it.pageUrl}" }) { result ->
             val url = result.pageUrl.toString()
             SearchResultCard(
-                result, onOpen, library.firstOrNull { it.url == url },
+                result, if (state.catalog != null) onPlayCatalogItem else onOpen,
+                library.firstOrNull { it.url == url },
                 onToggleSaved, onToggleFavorite, showCatalogDetails = state.catalog != null,
                 artworkClient = artworkClient,
             )

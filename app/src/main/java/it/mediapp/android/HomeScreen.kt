@@ -97,6 +97,7 @@ internal fun HomeScreen(
     canBrowseCatalog: (SavedSource) -> Boolean = { false },
     onBrowseCatalog: (SavedSource) -> Unit = {},
     artworkClient: okhttp3.OkHttpClient? = null,
+    onOpenCatalogLink: (String) -> Unit = onOpenLink,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by rememberSaveable { mutableStateOf("") }
@@ -258,7 +259,7 @@ internal fun HomeScreen(
                         HomeTab.Search -> remoteSearchItems(
                             remoteQuery, { remoteQuery = it }, searchState, hasEnabledSources,
                             submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
-                            artworkClient, onBrowseCatalog,
+                            artworkClient, onBrowseCatalog, onOpenCatalogLink,
                         )
                         HomeTab.Sources -> {
                             item { LinkEntryCard(linkInput, { linkInput = it }, openInput, pasteLink) {

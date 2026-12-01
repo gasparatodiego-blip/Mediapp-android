@@ -53,7 +53,7 @@ internal data class SearchReport(
     val sources: List<SearchSourceReport>,
 )
 
-internal class SearchIncompatibleException : IOException()
+internal class SearchIncompatibleException(val accessDenied: Boolean = false) : IOException()
 
 internal class SearchCoordinator(private val providers: List<SearchProvider>) {
     private val permits = Semaphore(3)

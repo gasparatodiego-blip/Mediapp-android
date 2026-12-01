@@ -63,11 +63,15 @@ class MainActivity : ComponentActivity() {
     private val client by lazy(::mediaClient)
     private val directResolver by lazy { DirectMediaResolver(client) }
     private val mediaResolver by lazy { HtmlMediaResolver(client, directResolver) }
+    private val sourceProviders by lazy { publicSearchProviders(client) }
     private val sourceScanner by lazy { SourceScanner(mediaResolver) }
     private val model by lazy {
         val factory = viewModelFactory {
             initializer {
-                LinkViewModel(mediaResolver, directResolver, MediappLibrary(applicationContext))
+                LinkViewModel(
+                    mediaResolver, directResolver, MediappLibrary(applicationContext),
+                    CatalogMediaResolver(sourceProviders),
+                )
             }
         }
         ViewModelProvider(this, factory)[LinkViewModel::class.java]
@@ -75,7 +79,7 @@ class MainActivity : ComponentActivity() {
     private val searchModel by lazy {
         val factory = viewModelFactory {
             initializer {
-                SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+                SearchViewModel(SearchCoordinator(sourceProviders))
             }
         }
         ViewModelProvider(this, factory)[SearchViewModel::class.java]
@@ -129,12 +133,13 @@ internal fun MediappScreen(
                     scanRequested = false
                 }
             }
-            val openLink: (String) -> Unit = { url ->
+            val openVideo: (String, Boolean) -> Unit = { url, catalogItem ->
                 scanRequested = false
                 openSiteOnEntry = false
-                model.openLink(url)
+                if (catalogItem) model.openCatalogLink(url) else model.openLink(url)
                 showLink = true
             }
+            val openLink: (String) -> Unit = { openVideo(it, false) }
             if (showLink) {
                 val goHome = {
                     model.edit("")
@@ -166,6 +171,7 @@ internal fun MediappScreen(
                         onScan = { scanRequested = true },
                         onOpenScanResult = { openLink(it.source.url) },
                         onOpenLink = openLink,
+                        onOpenCatalogLink = { openVideo(it, true) },
                         onBrowseLink = { url ->
                             if (MediaUrlPolicy.parse(url) == null) {
                                 openLink(url)

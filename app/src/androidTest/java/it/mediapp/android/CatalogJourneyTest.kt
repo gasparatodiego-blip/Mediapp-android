@@ -46,8 +46,9 @@ class CatalogJourneyTest {
         val client = fixtureClient()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
-        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
-        val link = LinkViewModel(resolver, direct, library)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
         compose.setContent {
             MediappScreen(link, search, SourceScanner(resolver), client, window)
         }
@@ -154,36 +155,6 @@ class CatalogJourneyTest {
         assertTrue(requireNotNull(library().entry(PAGE)).let { it.saved && it.favorite && it.watched })
     }
 
-    private fun fixtureClient(): OkHttpClient {
-        val media = InstrumentationRegistry.getInstrumentation().context.assets
-            .open("player-tracks.mp4").use { it.readBytes() }
-        return OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            val url = request.url
-            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
-            val body = when (url.encodedPath) {
-                "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
-                "/w/api.php" -> COMMONS_JSON.toResponseBody("application/json".toMediaType())
-                "/services/img/phase6-film" -> {
-                    response.code(404)
-                    "".toResponseBody("text/plain".toMediaType())
-                }
-                "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
-                    .toResponseBody("text/html".toMediaType())
-                "/fixture.mp4" -> {
-                    val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
-                    if (first != null) {
-                        response.code(206)
-                        response.header("Content-Range", "bytes $first-${media.lastIndex}/${media.size}")
-                    }
-                    media.copyOfRange(first ?: 0, media.size).toResponseBody("video/mp4".toMediaType())
-                }
-                else -> error("Unexpected fixture request: ${url.host}${url.encodedPath}")
-            }
-            response.body(body).build()
-        }.build()
-    }
-
     private fun playerView(view: View): PlayerView? {
         if (view is PlayerView) return view
         if (view is ViewGroup) {
@@ -194,9 +165,45 @@ class CatalogJourneyTest {
 
     private fun label(id: Int) = compose.activity.getString(id)
 
-    private companion object {
+    internal companion object {
+        fun fixtureClient(): OkHttpClient {
+            val media = InstrumentationRegistry.getInstrumentation().context.assets
+                .open("player-tracks.mp4").use { it.readBytes() }
+            return OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                val url = request.url
+                val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+                val body = when (url.encodedPath) {
+                    "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
+                    "/w/api.php" -> COMMONS_JSON.toResponseBody("application/json".toMediaType())
+                    "/services/img/phase6-film" -> {
+                        response.code(404)
+                        "".toResponseBody("text/plain".toMediaType())
+                    }
+                    "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
+                        .toResponseBody("text/html".toMediaType())
+                    "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
+                    "/fixture.mp4", "/download/phase6-film/fixture.mp4" -> {
+                        val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
+                        if (first != null) {
+                            response.code(206)
+                            response.header("Content-Range", "bytes $first-${media.lastIndex}/${media.size}")
+                        }
+                        media.copyOfRange(first ?: 0, media.size).toResponseBody("video/mp4".toMediaType())
+                    }
+                    else -> error("Unexpected fixture request: ${url.host}${url.encodedPath}")
+                }
+                response.body(body).build()
+            }.build()
+        }
+
         const val PAGE = "https://archive.org/details/phase6-film"
         const val TITLE = "Film di collaudo"
+        const val ARCHIVE_ITEM = """
+          {"metadata":{"identifier":"phase6-film","title":"Film di collaudo","mediatype":"movies",
+           "collection":"prelinger","licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"},
+           "files":[{"name":"fixture.mp4","format":"h.264"}]}
+        """
         const val ARCHIVE_JSON = """
           {"responseHeader":{"status":0},"response":{"docs":[
             {"identifier":"phase6-film","title":"Film di collaudo","description":"<b>Trama di collaudo</b>","year":1935,
