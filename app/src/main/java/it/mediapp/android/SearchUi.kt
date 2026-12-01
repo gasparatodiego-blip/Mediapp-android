@@ -42,6 +42,7 @@ internal fun LazyListScope.remoteSearchItems(
     library: List<LibraryEntry>,
     onToggleSaved: (String, String?) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
+    onCancelSearch: () -> Unit,
 ) {
     item(key = "remote-search-input") {
         RemoteSearchInput(input, onInputChange, state, hasSources, onSubmit)
@@ -54,11 +55,12 @@ internal fun LazyListScope.remoteSearchItems(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = onCancelSearch) { Text(stringResource(R.string.search_cancel)) }
             }
         }
     }
     state.report?.let { report ->
-        item(key = "remote-search-summary") {
+        if (!state.running || report.results.isNotEmpty()) item(key = "remote-search-summary") {
             val count = report.results.size
             Text(
                 if (count == 0) stringResource(R.string.search_no_results, state.query)

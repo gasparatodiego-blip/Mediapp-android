@@ -2,10 +2,15 @@ package it.mediapp.android
 
 import java.io.IOException
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,7 +47,11 @@ internal class SearchIncompatibleException : IOException()
 internal class SearchCoordinator(private val providers: List<SearchProvider>) {
     private val permits = Semaphore(3)
 
-    suspend fun search(query: String, sources: List<SavedSource>): SearchReport = coroutineScope {
+    suspend fun search(
+        query: String,
+        sources: List<SavedSource>,
+        onProgress: (SearchReport) -> Unit = {},
+    ): SearchReport = coroutineScope {
         val text = query.trim().take(MAX_SEARCH_QUERY_LENGTH)
         if (text.isEmpty()) return@coroutineScope SearchReport(emptyList(), emptyList())
 
@@ -63,13 +72,33 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
             source to answer
         }
 
-        val results = linkedMapOf<HttpUrl, SearchResult>()
-        val reports = pending.map { (source, request) ->
-            val answer = request.await()
-            answer.results.forEach { results.putIfAbsent(it.pageUrl, it) }
-            SearchSourceReport(source, answer.status, answer.results.size)
+        val completed = Channel<Pair<Int, SourceAnswer>>(pending.size)
+        pending.forEachIndexed { index, (_, request) ->
+            launch { completed.send(index to request.awaitAnswer()) }
         }
-        SearchReport(results.values.toList(), reports)
+        val answers = arrayOfNulls<SourceAnswer>(pending.size)
+        var report = SearchReport(emptyList(), emptyList())
+        repeat(pending.size) {
+            val (index, answer) = completed.receive()
+            answers[index] = answer
+            val results = linkedMapOf<HttpUrl, SearchResult>()
+            val reports = pending.mapIndexedNotNull { sourceIndex, (source, _) ->
+                val available = answers[sourceIndex] ?: return@mapIndexedNotNull null
+                available.results.forEach { results.putIfAbsent(it.pageUrl, it) }
+                SearchSourceReport(source, available.status, available.results.size)
+            }
+            report = SearchReport(results.values.toList(), reports)
+            ensureActive()
+            onProgress(report)
+        }
+        report
+    }
+
+    private suspend fun Deferred<SourceAnswer>.awaitAnswer(): SourceAnswer = try {
+        await()
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        SourceAnswer(SearchSourceStatus.NetworkError)
     }
 
     private suspend fun queryProvider(provider: SearchProvider, scope: HttpUrl, text: String): SourceAnswer =

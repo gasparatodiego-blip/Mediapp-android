@@ -71,7 +71,24 @@ class HtmlMediaResolverTest {
         )
     }
 
-    @Test fun acceptsOneSecureOpenGraphVideoAsFallback() {
+    @Test fun keepsMetadataAlternativesEvenWhenHtmlAdvertisesAValidLookingSource() {
+        val html = """
+            <head>
+                <meta property="og:video:secure_url" content="https://media.example.net/alternate.mp4">
+                <script type="application/ld+json">
+                {"@type":"VideoObject","contentUrl":"https://media.example.net/final.mpd"}
+                </script>
+            </head>
+            <video src="/expired.mp4"></video>
+        """.trimIndent()
+        assertEquals(
+            listOf(page.resolve("/expired.mp4"), "https://media.example.net/alternate.mp4".toHttpUrl(),
+                "https://media.example.net/final.mpd".toHttpUrl()),
+            extractVideoUrls(html, page),
+        )
+    }
+
+    @Test fun acceptsOneSecureOpenGraphVideoAfterHtmlSources() {
         val html = """
             <head>
                 <meta property="og:video" content="http://media.example.net/trailer.mp4">
@@ -85,7 +102,8 @@ class HtmlMediaResolverTest {
             extractVideoUrls(html, page),
         )
         assertEquals(
-            listOf("https://media.example.com/watch/actual.mp4".toHttpUrl()),
+            listOf("https://media.example.com/watch/actual.mp4".toHttpUrl(),
+                "https://media.example.net/trailer.mp4?quality=high".toHttpUrl()),
             extractVideoUrls("""$html<body><video src="actual.mp4"></video></body>""", page),
         )
     }

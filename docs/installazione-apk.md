@@ -48,3 +48,19 @@ La build pubblicata della Fase 5 usa il certificato SHA-256 `8089bd206162e797346
 L’APK della PR #59 e il candidato alternativo `Mediapp-0.1.0-b10ae8f-samsung-upgrade-debug.apk` della PR #60 usano invece il certificato `672c139ac11244e85a1bcfe24a0320e5a0e2eaa2870165aabfc116a63c9cec70`. La chiave corrispondente è assente nell’ambiente autorizzato di questa build. Per entrambe le installazioni Android rifiuta l’aggiornamento alla Fase 5 qui pubblicata. [APK della PR #60](https://github.com/gasparatodiego-blip/Mediapp-android/tree/89a58360e68d92136ed2a641cfbc085588fc5d82)
 
 In caso di conflitto, fermati e conserva l’app installata prima di qualsiasi rimozione. Mediapp ha il backup Android disattivato. Annota in un posto privato i link delle sorgenti e dei video, i preferiti e le posizioni che vuoi conservare. Titoli, cronologia e posizioni richiedono un recupero manuale e l’app non dispone di esportazione o ripristino automatici. Solo dopo aver valutato la perdita dei dati locali puoi scegliere di rimuovere la copia precedente, installare quella nuova e reinserire i link annotati.
+
+## Collaudo Samsung Galaxy in 10 minuti
+
+Prima di iniziare, confronta il nome e il certificato dell’APK installato con quelli del nuovo file. Per gli APK con firma compatibile scegli **Aggiorna** e verifica che le voci precedenti siano ancora visibili. Se la firma è diversa, conserva l’app e segui le indicazioni sui dati alla sezione precedente.
+
+| Minuti | Operazione | Esito atteso |
+| --- | --- | --- |
+| 0–2 | Apri Mediapp e visita Home, Libreria, Preferiti, Cronologia e Sorgenti. | Le schede si aprono e il tasto Indietro torna alla schermata prevista. |
+| 2–3 | Incolla il link al file MP4 pubblico MDN, avvia e prova Schermo intero, rotazione e Indietro. | Il video avanza. Indietro esce dallo schermo intero e conserva il player. |
+| 3–5 | Apri la demo HTML MDN. Usa **Apri pagina interattiva**, avvia il video nel sito e tocca **Cerca video nella pagina**. | Appare il player nativo con una sorgente verificata, oppure il video rimane disponibile nel player del sito. |
+| 5–7 | In Sorgenti aggiungi Commons e Prelinger. Cerca «travel» e controlla i risultati e lo stato separato dei due cataloghi. Apri un risultato con un video compatibile. | Dominio e titolo corrispondono alla scheda originale. Il resolver offre un player o un messaggio chiaro. |
+| 7–10 | Riproduci un video di almeno 25 secondi da un risultato compatibile. Salvalo in Libreria e nei Preferiti, spostati attorno a 12 secondi e metti in pausa. Chiudi e riapri l’app e tocca **Riprendi**. | Il video compare in Libreria, Preferiti e Cronologia e riparte vicino alla posizione salvata. Se la scheda del catalogo non offre un video nativo, ripeti questa prova con un MP4 pubblico di durata sufficiente. |
+
+Annota modello Galaxy, Android/One UI, nome dell’APK, sorgente e passaggio nel caso di errore. La Fase 6 richiede Android 8 o successivo e include ABI ARM a 32 e 64 bit e x86 a 32 e 64 bit. Il manifest richiede il permesso Internet. [MP4 di prova MDN](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4) · [Demo HTML5 MDN](https://interactive-examples.mdn.mozilla.net/pages/tabbed/video.html)
+
+Per il confronto dei due file su computer usa `./scripts/check-apk-update-compatibility.sh precedente.apk candidato.apk` con Android SDK Build Tools 35.0.0. Il controllo verifica i certificati, il nome del pacchetto e l’assenza di un downgrade. La prova d’installazione su Galaxy verifica anche le condizioni del dispositivo.

@@ -24,9 +24,17 @@ internal class SearchViewModel(private val coordinator: SearchCoordinator) : Vie
         request?.cancel()
         mutableState.value = SearchScreenState(query = text, running = true)
         request = viewModelScope.launch {
-            val report = coordinator.search(text, sources)
+            val report = coordinator.search(text, sources) { partial ->
+                mutableState.value = SearchScreenState(query = text, running = true, report = partial)
+            }
             mutableState.value = SearchScreenState(query = text, report = report)
         }
+    }
+
+    fun cancelSearch() {
+        request?.cancel()
+        val state = mutableState.value
+        mutableState.value = state.copy(running = false, report = state.report?.takeIf { it.results.isNotEmpty() })
     }
 
     fun resetResults() {
