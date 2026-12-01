@@ -94,6 +94,28 @@ class WebSessionDomTest {
         )
     }
 
+    @Test fun samplesDistinctRelativeMp4AndOggSourcesFromW3SchoolsStylePage() {
+        val fixture = """
+            <!doctype html>
+            <video preload="none" controls>
+                <source src="mov_bbb.mp4" type="video/mp4">
+                <source src="mov_bbb.ogg" type="video/ogg">
+            </video>
+            <video preload="none">
+                <source src="mov_bbb.mp4" type="video/mp4">
+                <source src="mov_bbb.ogg" type="video/ogg">
+            </video>
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                "https://media.example.com/watch/mov_bbb.mp4".toHttpUrl(),
+                "https://media.example.com/watch/mov_bbb.ogg".toHttpUrl(),
+            ),
+            sampleFixture(mapOf(page to fixture)),
+        )
+    }
+
     @Test fun samplesSameOriginFrameButNotCrossOriginFrame() {
         val sameOriginFrame = "https://media.example.com/watch/embedded.html"
         val crossOriginFrame = "https://other.example.net/embedded.html"

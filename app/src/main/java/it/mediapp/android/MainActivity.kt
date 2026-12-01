@@ -210,6 +210,9 @@ private fun LinkScreen(
     var lastWebPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var browserError by remember(state.input) { mutableStateOf<LinkError?>(null) }
+    LaunchedEffect(state.webFallbackPage) {
+        state.webFallbackPage?.let { pendingPage = it }
+    }
     LaunchedEffect(pendingPage) {
         val pending = pendingPage ?: return@LaunchedEffect
         try {
@@ -244,10 +247,11 @@ private fun LinkScreen(
                 pageUrl = page,
                 window = window,
                 onDismiss = { browserPage = null },
+                fallbackMessage = state.error?.messageId?.takeIf { state.webFallbackPage == page },
                 onCandidates = { candidates, title, sourcePage ->
                     if (candidates.isNotEmpty()) {
                         lastWebPage = sourcePage
-                        model.acceptWebCandidates(candidates, title)
+                        model.acceptWebCandidates(candidates, title, sourcePage)
                         browserPage = null
                     }
                 },
@@ -301,7 +305,7 @@ private fun LinkScreen(
                         pendingPage = lastWebPage ?: pageUrl
                     }) {
                         Text(stringResource(
-                            if (state.error == LinkError.Playback) R.string.web_session_fallback
+                            if (state.error == LinkError.Playback || state.webFallbackPage != null) R.string.web_session_fallback
                             else R.string.open_web_session,
                         ))
                     }
@@ -337,7 +341,9 @@ private fun LinkScreen(
                     onPosition = { position, duration -> model.savePosition(state, position, duration) },
                     onCompleted = { model.playbackCompleted(state) },
                     onStarted = { model.playbackStarted(state) },
-                    onError = { error -> model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null) },
+                    onError = { error ->
+                        model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null, classifyPlaybackFailure(error))
+                    },
                 )
                 TextButton(onClick = {
                     focusManager.clearFocus()
@@ -373,6 +379,8 @@ private val LinkError.messageId: Int
     get() = when (this) {
         LinkError.Invalid -> R.string.error_invalid
         LinkError.Blocked -> R.string.error_blocked
+        LinkError.InvalidSource -> R.string.error_invalid_source
+        LinkError.IncompatibleFormat -> R.string.error_incompatible_format
         LinkError.Unsupported -> R.string.error_unsupported
         LinkError.AccessDenied -> R.string.error_access
         LinkError.Network -> R.string.error_network

@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
 internal enum class LinkError {
-    Invalid, Blocked, Unsupported, AccessDenied, Network, Playback
+    Invalid, Blocked, Unsupported, InvalidSource, IncompatibleFormat, AccessDenied, Network, Playback
 }
 
 internal class LinkState(
@@ -24,7 +24,15 @@ internal class LinkState(
     val hasEmbeddedContent: Boolean = false,
     val retryUrl: HttpUrl? = null,
     val playbackSource: HttpUrl? = null,
-)
+    val webSourcePage: HttpUrl? = null,
+) {
+    val webFallbackPage: HttpUrl?
+        get() = when (error) {
+            LinkError.AccessDenied, LinkError.InvalidSource, LinkError.IncompatibleFormat,
+            LinkError.Playback -> webSourcePage.takeIf { retryUrl == null }
+            else -> null
+        }
+}
 
 internal class LinkViewModel(
     private val resolver: MediaResolver,
@@ -78,7 +86,8 @@ internal class LinkViewModel(
     fun chooseAnotherSource() {
         val state = mutableState.value
         if (state.video == null || state.candidates.size < 2) return
-        mutableState.value = LinkState(state.input, candidates = state.candidates, title = state.title)
+        mutableState.value = LinkState(state.input, candidates = state.candidates, title = state.title,
+            webSourcePage = state.webSourcePage)
     }
 
     fun retryPlayback() {
@@ -99,21 +108,25 @@ internal class LinkViewModel(
         return LinkState(
             state.input,
             video = result.video,
-            error = result.error,
+            error = if (result.error == LinkError.Unsupported) LinkError.InvalidSource else result.error,
             candidates = state.candidates,
             title = state.title,
             playbackSource = result.playbackSource,
+            webSourcePage = state.webSourcePage,
             retryUrl = state.retryUrl?.takeIf { it == url && result.error == LinkError.Network },
         )
     }
 
-    fun acceptWebCandidates(urls: List<HttpUrl>, pageTitle: String? = null) {
+    fun acceptWebCandidates(urls: List<HttpUrl>, pageTitle: String? = null, sourcePage: HttpUrl? = null) {
         val state = mutableState.value
         if (state.analyzing) return
         val candidates = urls.asSequence().filter(MediaUrlPolicy::allows).distinct().take(10).toList()
         if (candidates.isEmpty()) return
 
-        val discovery = LinkState(state.input, candidates = candidates, title = pageTitle ?: state.title)
+        val discovery = LinkState(
+            state.input, candidates = candidates, title = pageTitle ?: state.title,
+            webSourcePage = sourcePage?.takeIf(MediaUrlPolicy::allows),
+        )
         val candidate = preferredCandidate(discovery)
         if (candidate == null) {
             mutableState.value = discovery
@@ -156,7 +169,7 @@ internal class LinkViewModel(
         val video = playback.video ?: return
         val source = playback.playbackSource ?: return
         val current = mutableState.value
-        if (durationMs <= 0 || current.analyzing || current.error == LinkError.Playback || current.retryUrl != null) return
+        if (durationMs <= 0 || current.analyzing || current.error != null || current.retryUrl != null) return
         if (current.video != null && current.video !== video) return
         val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
         val key = PlaybackBookmarkKey(source, video.format)
@@ -183,12 +196,15 @@ internal class LinkViewModel(
 
     fun cancel() = edit(mutableState.value.input)
 
-    fun playbackFailed(video: MediaResolution.Video, retryAvailable: Boolean) {
+    fun playbackFailed(
+        video: MediaResolution.Video, retryAvailable: Boolean, error: LinkError = LinkError.Playback,
+    ) {
         mutableState.update { state ->
             if (state.video !== video) return@update state
             LinkState(
                 state.input,
-                error = LinkError.Playback,
+                error = error,
+                webSourcePage = state.webSourcePage,
                 candidates = state.candidates,
                 title = state.title,
                 retryUrl = state.playbackSource.takeIf { retryAvailable },
@@ -206,6 +222,7 @@ internal class LinkViewModel(
             hasEmbeddedContent = hasEmbeddedContent,
         )
         MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
+        MediaResolution.IncompatibleFormat -> LinkState(input, error = LinkError.IncompatibleFormat)
         MediaResolution.Unsupported -> LinkState(input, error = LinkError.Unsupported)
         MediaResolution.NetworkError -> LinkState(input, error = LinkError.Network)
         MediaResolution.Blocked -> LinkState(input, error = LinkError.Blocked)

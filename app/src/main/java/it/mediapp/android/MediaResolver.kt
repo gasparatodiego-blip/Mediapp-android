@@ -14,6 +14,7 @@ sealed interface MediaResolution {
     class Candidates(val urls: List<HttpUrl>, val title: String? = null) : MediaResolution
     class Page(val title: String?, val hasEmbeddedContent: Boolean) : MediaResolution
     data object AccessDenied : MediaResolution
+    data object IncompatibleFormat : MediaResolution
     data object Unsupported : MediaResolution
     data object NetworkError : MediaResolution
     data object Blocked : MediaResolution

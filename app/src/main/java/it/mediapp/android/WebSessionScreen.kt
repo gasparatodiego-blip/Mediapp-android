@@ -92,6 +92,7 @@ internal fun WebSessionScreen(
     onDismiss: () -> Unit,
     onCandidates: (List<HttpUrl>, String?, HttpUrl) -> Unit,
     modifier: Modifier = Modifier,
+    fallbackMessage: Int? = null,
 ) {
     key(pageUrl) {
         val state = remember { WebSessionState(pageUrl) }
@@ -163,7 +164,7 @@ internal fun WebSessionScreen(
             if (state.loading || activeScan != null) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            state.message?.let { message ->
+            (state.message ?: fallbackMessage)?.let { message ->
                 Text(
                     text = stringResource(message),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)

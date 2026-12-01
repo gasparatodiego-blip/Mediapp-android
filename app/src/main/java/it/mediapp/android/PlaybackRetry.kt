@@ -12,6 +12,7 @@ import java.time.format.DateTimeParseException
 import javax.net.ssl.SSLException
 import androidx.media3.common.C
 import androidx.media3.common.ParserException
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -46,6 +47,25 @@ internal fun playbackRetryDelayMs(error: Throwable, errorCount: Int): Long? {
     return delayMs.takeIf {
         causes.any { it is SocketTimeoutException || it is SocketException ||
             it is UnknownHostException || it is EOFException }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun classifyPlaybackFailure(error: PlaybackException): LinkError {
+    val causes = generateSequence<Throwable>(error) { it.cause }.take(16).toList()
+    if (causes.any { it is BlockedMediaRequest }) return LinkError.Blocked
+    val status = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+        .firstOrNull()?.responseCode
+    return when {
+        status in setOf(401, 403, 451) -> LinkError.AccessDenied
+        status in setOf(404, 410) -> LinkError.InvalidSource
+        error.errorCode in setOf(
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+        ) -> LinkError.IncompatibleFormat
+        else -> LinkError.Playback
     }
 }
 

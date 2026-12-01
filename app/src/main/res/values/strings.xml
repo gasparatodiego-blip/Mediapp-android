@@ -15,6 +15,8 @@
     <string name="error_invalid">Inserisci un URL HTTPS valido con un host pubblico e porta 443.</string>
     <string name="error_blocked">Il link o un reindirizzamento punta a una destinazione non consentita.</string>
     <string name="error_unsupported">Nel file o nella pagina non è stato trovato una sorgente video compatibile.</string>
+    <string name="error_invalid_source">La sorgente non contiene un video riconoscibile o non è più disponibile.</string>
+    <string name="error_incompatible_format">Il formato del video non è compatibile con il player integrato.</string>
     <string name="error_access">Il server richiede accesso o ha negato la richiesta. Usa un link autorizzato.</string>
     <string name="error_network">Impossibile contattare il server. Controlla la connessione e riprova.</string>
     <string name="error_playback">Riproduzione non riuscita. Verifica che il video sia disponibile e compatibile.</string>
