@@ -40,3 +40,11 @@ Per distribuire a uno stesso gruppo privato più versioni di prova, usa un keyst
 Conserva chiave e password fuori dal repository. Per usare la firma stabile in CI, affida i segreti a un ambiente di distribuzione privato e ristretto a codice già revisionato. Le build delle pull request possono continuare a usare la firma debug generata dal runner.
 
 Un APK con il nuovo certificato può aggiornare soltanto installazioni con una firma compatibile. Se il certificato della copia precedente è diverso, la prima installazione della serie privata richiede la chiave precedente oppure la rimozione consapevole dell’app di prova con i suoi dati. [Firma delle app Android](https://developer.android.com/studio/publish/app-signing)
+
+## Passaggio alla Fase 5
+
+La build pubblicata della Fase 5 usa il certificato SHA-256 `8089bd206162e7973460f533dc6ebba90a87482bb6ce0e74e2df35385e30b465`, uguale a quello di `Mediapp-0.1.0-b10ae8f-fase-4-debug.apk` collegato nella PR #60. Con quell’APK installato sul Galaxy, verifica il checksum e apri il nuovo file da **Archivio → Download**. Android dovrebbe offrire **Aggiorna**, conservando i dati. È possibile usare anche `adb install -r file.apk`.
+
+L’APK della PR #59 e il candidato alternativo `Mediapp-0.1.0-b10ae8f-samsung-upgrade-debug.apk` della PR #60 usano invece il certificato `672c139ac11244e85a1bcfe24a0320e5a0e2eaa2870165aabfc116a63c9cec70`. La chiave corrispondente è assente nell’ambiente autorizzato di questa build. Per entrambe le installazioni Android rifiuta l’aggiornamento alla Fase 5 qui pubblicata. [APK della PR #60](https://github.com/gasparatodiego-blip/Mediapp-android/tree/89a58360e68d92136ed2a641cfbc085588fc5d82)
+
+In caso di conflitto, fermati e conserva l’app installata prima di qualsiasi rimozione. Mediapp ha il backup Android disattivato. Annota in un posto privato i link delle sorgenti e dei video, i preferiti e le posizioni che vuoi conservare. Titoli, cronologia e posizioni richiedono un recupero manuale e l’app non dispone di esportazione o ripristino automatici. Solo dopo aver valutato la perdita dei dati locali puoi scegliere di rimuovere la copia precedente, installare quella nuova e reinserire i link annotati.

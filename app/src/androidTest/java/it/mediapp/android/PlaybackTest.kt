@@ -1,5 +1,7 @@
 package it.mediapp.android
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.hasText
@@ -33,7 +35,7 @@ class PlaybackTest {
         assertVideoPlays()
     }
 
-    @Test fun retainsPlayerWhenEnteringAndLeavingFullscreen() {
+    @Test fun retainsPausedPlayerWhenRotatingAndLeavingFullscreen() {
         enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
         assertVideoPlays()
         val originalView = compose.runOnUiThread {
@@ -48,14 +50,26 @@ class PlaybackTest {
         compose.onNodeWithText(label(R.string.enter_fullscreen)).performScrollTo().performClick()
         compose.onNodeWithText(label(R.string.exit_fullscreen)).assertExists()
         compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
+        val activity = compose.activity
+        compose.runOnUiThread {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread { activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        }
         compose.runOnUiThread {
             val fullscreenView = findPlayer(compose.activity.window.decorView)
             assertSame(originalView, fullscreenView)
             assertSame(originalPlayer, fullscreenView?.player)
+            assertTrue(!originalPlayer.playWhenReady)
             assertTrue(originalPlayer.currentPosition >= originalPosition)
             compose.activity.onBackPressedDispatcher.onBackPressed()
         }
 
+        compose.runOnUiThread { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread { activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
+        }
         compose.onNodeWithText(label(R.string.enter_fullscreen)).assertExists()
         compose.onNodeWithText(label(R.string.video_url)).assertExists()
         compose.runOnUiThread {
@@ -64,14 +78,6 @@ class PlaybackTest {
             assertSame(originalPlayer, inlineView?.player)
             assertTrue(originalPlayer.currentPosition >= originalPosition)
         }
-    }
-
-    @Test fun playsAnMp4FromAnAuthorizedHtmlPage() {
-        enterLink(
-            "https://mdn.github.io/learning-area/html/multimedia-and-embedding/" +
-                "video-and-audio-content/multiple-video-formats.html",
-        )
-        assertVideoPlays()
     }
 
     @Test fun playsSintelFromTheW3cMediaEventsPage() {

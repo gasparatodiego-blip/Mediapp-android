@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.os.Message
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -25,6 +26,26 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class WebSessionDomTest {
     private val page = "https://media.example.com/watch/page.html"
+
+    @Test fun htmlFullscreenAttachesAndReleasesTheCustomView() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val host = WebFullscreenHost(activity.window)
+                val client = WebSessionChromeClient(fullscreen = host)
+                val view = View(activity)
+                var exits = 0
+
+                client.onShowCustomView(view, WebChromeClient.CustomViewCallback { exits++ })
+                assertTrue(host.active)
+                assertTrue(view.isAttachedToWindow)
+                client.onHideCustomView()
+                client.onHideCustomView()
+                assertFalse(host.active)
+                assertNull(view.parent)
+                assertEquals(1, exits)
+            }
+        }
+    }
 
     @Test fun decodesOnlyDistinctPublicHttpsCandidates() {
         val raw = """
