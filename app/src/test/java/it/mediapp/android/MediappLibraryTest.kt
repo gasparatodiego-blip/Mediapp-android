@@ -21,9 +21,11 @@ class MediappLibraryTest {
         library.record(newer, null)
         library.record("https://EXAMPLE.com/watch", null)
 
+        val entries = openLibrary().entries.value
+        assertEquals(library.entries.value, entries)
         assertEquals(
             listOf(LibraryEntry(url, "Untitolo", favorite = true, watched = true), LibraryEntry(newer, null, watched = true)),
-            openLibrary().entries.value,
+            entries.map { it.copy(lastViewedAtMs = 0) },
         )
     }
 
