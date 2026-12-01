@@ -58,3 +58,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Candidato Samsung con firma della Fase 3
 
 `Mediapp-0.1.0-b10ae8f-samsung-upgrade-debug.apk` contiene il codice della PR #60 e usa il certificato debug della Fase 3. Aggiornamento dalla Fase 3 verificato su Android 15 emulato. Build locale, lint, 86 test JVM, firma e allineamento verificati. Il collaudo Samsung e la pagina MDN restano da verificare. [PR #60](https://github.com/gasparatodiego-blip/Mediapp-android/pull/60)
+
+## Fase 5 — Player avanzato
+
+`Mediapp-0.1.0-083f5a2-fase-5-debug.apk` include selezione della rappresentazione video, audio e sottotitoli disponibili, rotazione del player e schermo intero HTML5. Build, lint, test JVM (86), firma v2 e allineamento verificati. L’APK strumentale è stato compilato. La firma coincide con `Mediapp-0.1.0-b10ae8f-fase-4-debug.apk`. Il candidato `b10ae8f-samsung-upgrade-debug.apk` usa il certificato della Fase 3, quindi Android rifiuta l’aggiornamento da quel candidato con questo file. Una disinstallazione elimina i dati locali. [PR #61](https://github.com/gasparatodiego-blip/Mediapp-android/pull/61)
