@@ -2,6 +2,7 @@ package it.mediapp.android
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.security.MessageDigest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,7 @@ internal class LinkState(
 internal class LinkViewModel(
     private val resolver: MediaResolver,
     private val directResolver: MediaResolver = resolver,
+    val library: MediappLibrary? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(LinkState())
     val state = mutableState.asStateFlow()
@@ -60,7 +62,7 @@ internal class LinkViewModel(
         mutableState.value = LinkState(input, analyzing = true)
         analysis = viewModelScope.launch {
             val discovery = resolver.resolve(url).toState(input, url)
-            mutableState.value = discovery.candidates.singleOrNull()?.let {
+            mutableState.value = preferredCandidate(discovery)?.let {
                 resolveCandidate(it, discovery)
             } ?: discovery
         }
@@ -106,7 +108,7 @@ internal class LinkViewModel(
         if (candidates.isEmpty()) return
 
         val discovery = LinkState(state.input, candidates = candidates, title = pageTitle ?: state.title)
-        val candidate = candidates.singleOrNull()
+        val candidate = preferredCandidate(discovery)
         if (candidate == null) {
             mutableState.value = discovery
         } else {
@@ -114,10 +116,34 @@ internal class LinkViewModel(
         }
     }
 
+    private fun preferredCandidate(state: LinkState): HttpUrl? {
+        val savedSource = library?.entry(state.input)?.resumeSource?.substringBefore(':')
+        return state.candidates.singleOrNull()
+            ?: savedSource?.let { hash -> state.candidates.firstOrNull { fingerprint(it) == hash } }
+    }
+
+    private fun fingerprint(source: HttpUrl): String =
+        MessageDigest.getInstance("SHA-256").digest(source.toString().encodeToByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun PlaybackBookmarkKey.storageKey(): String = "${fingerprint(source)}:${format.name}"
+
+    fun playbackStarted(playback: LinkState) {
+        val store = library ?: return
+        val video = playback.video ?: return
+        val source = playback.playbackSource ?: return
+        if (mutableState.value !== playback) return
+        store.record(playback.input, playback.title, PlaybackBookmarkKey(source, video.format).storageKey())
+    }
+
     fun resumePosition(playback: LinkState): Long {
         val video = playback.video ?: return 0L
         val source = playback.playbackSource ?: return 0L
-        return resumePositions[PlaybackBookmarkKey(source, video.format)] ?: 0L
+        val key = PlaybackBookmarkKey(source, video.format)
+        if (library != null && MediappLibrary.storableUrl(playback.input) != null) {
+            return library.entry(playback.input)?.takeIf { it.resumeSource == key.storageKey() }?.positionMs ?: 0L
+        }
+        return resumePositions[key] ?: 0L
     }
 
     fun savePosition(playback: LinkState, positionMs: Long, durationMs: Long) {
@@ -128,6 +154,10 @@ internal class LinkViewModel(
         if (current.video != null && current.video !== video) return
         val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
         val key = PlaybackBookmarkKey(source, video.format)
+        if (library != null && MediappLibrary.storableUrl(playback.input) != null) {
+            library.updateResume(playback.input, key.storageKey(), position)
+            return
+        }
         resumePositions.remove(key)
         if (position > 0L) resumePositions[key] = position
         if (resumePositions.size > MAX_RESUME_POSITIONS) {
@@ -139,7 +169,9 @@ internal class LinkViewModel(
         val video = playback.video ?: return
         val source = playback.playbackSource ?: return
         if (mutableState.value.video === video) {
-            resumePositions.remove(PlaybackBookmarkKey(source, video.format))
+            val key = PlaybackBookmarkKey(source, video.format)
+            resumePositions.remove(key)
+            library?.updateResume(playback.input, key.storageKey(), 0)
         }
     }
 

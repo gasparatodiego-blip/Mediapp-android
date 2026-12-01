@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,9 @@ internal fun LazyListScope.remoteSearchItems(
     hasSources: Boolean,
     onSubmit: () -> Unit,
     onOpen: (String) -> Unit,
+    library: List<LibraryEntry>,
+    onToggleSaved: (String, String?) -> Unit,
+    onToggleFavorite: (String, String?) -> Unit,
 ) {
     item(key = "remote-search-input") {
         RemoteSearchInput(input, onInputChange, state, hasSources, onSubmit)
@@ -64,7 +68,11 @@ internal fun LazyListScope.remoteSearchItems(
             )
         }
         items(report.results, key = { "remote-search-result:${it.pageUrl}" }) { result ->
-            SearchResultCard(result, onOpen)
+            val url = result.pageUrl.toString()
+            SearchResultCard(
+                result, onOpen, library.firstOrNull { it.url == url },
+                onToggleSaved, onToggleFavorite,
+            )
         }
         if (report.sources.isNotEmpty()) {
             item(key = "remote-search-source-heading") {
@@ -115,7 +123,13 @@ private fun RemoteSearchInput(
 }
 
 @Composable
-private fun SearchResultCard(result: SearchResult, onOpen: (String) -> Unit) {
+private fun SearchResultCard(
+    result: SearchResult,
+    onOpen: (String) -> Unit,
+    entry: LibraryEntry?,
+    onToggleSaved: (String, String?) -> Unit,
+    onToggleFavorite: (String, String?) -> Unit,
+) {
     Card(onClick = { onOpen(result.pageUrl.toString()) }, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -132,6 +146,15 @@ private fun SearchResultCard(result: SearchResult, onOpen: (String) -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val url = result.pageUrl.toString()
+            if (MediappLibrary.storableUrl(url) != null) {
+                TextButton(onClick = { onToggleSaved(url, result.title) }) {
+                    Text(stringResource(if (entry?.saved == true) R.string.home_unsave else R.string.home_save))
+                }
+                TextButton(onClick = { onToggleFavorite(url, result.title) }) {
+                    Text(stringResource(if (entry?.favorite == true) R.string.home_unfavorite else R.string.home_favorite))
+                }
+            }
         }
     }
 }

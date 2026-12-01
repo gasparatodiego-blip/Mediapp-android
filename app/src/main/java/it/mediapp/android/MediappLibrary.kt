@@ -7,7 +7,15 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal const val MAX_SAVED_SOURCES = 25
 
-internal data class LibraryEntry(val url: String, val title: String?, val favorite: Boolean)
+internal data class LibraryEntry(
+    val url: String,
+    val title: String?,
+    val favorite: Boolean = false,
+    val saved: Boolean = false,
+    val watched: Boolean = false,
+    val resumeSource: String? = null,
+    val positionMs: Long = 0,
+)
 
 internal data class SavedSource(val url: String)
 
@@ -23,8 +31,9 @@ internal class MediappLibrary(
     )
 
     private val libraryEntries = MutableStateFlow(
-        read(ENTRIES_KEY).orEmpty().lineSequence().mapNotNull(::parseEntry)
-            .distinctBy(LibraryEntry::url).take(MAX_ENTRIES).toList(),
+        (read(ENTRIES_KEY)?.lineSequence()?.mapNotNull(::parseEntry)
+            ?: read(LEGACY_ENTRIES_KEY).orEmpty().lineSequence().mapNotNull(::parseLegacyEntry))
+            .distinctBy(LibraryEntry::url).toList(),
     )
     val entries = libraryEntries.asStateFlow()
 
@@ -34,27 +43,55 @@ internal class MediappLibrary(
     )
     val sources = savedSources.asStateFlow()
 
+    fun entry(url: String): LibraryEntry? {
+        val canonical = storableUrl(url) ?: return null
+        return entries.value.firstOrNull { it.url == canonical }
+    }
+
     @Synchronized
-    fun record(url: String, title: String?) {
+    fun record(url: String, title: String?, source: String? = null) {
         val canonical = storableUrl(url) ?: return
         val current = libraryEntries.value
-        val previous = current.firstOrNull { it.url == canonical }
-        val entry = LibraryEntry(canonical, sanitizeWebPageTitle(title) ?: previous?.title, previous?.favorite == true)
+        val previous = current.firstOrNull { it.url == canonical } ?: LibraryEntry(canonical, null)
+        val keepPosition = source == null || source == previous.resumeSource
+        val entry = previous.copy(
+            title = sanitizeWebPageTitle(title) ?: previous.title,
+            watched = true,
+            resumeSource = previous.resumeSource.takeIf { keepPosition },
+            positionMs = if (keepPosition) previous.positionMs else 0,
+        )
         saveEntries(listOf(entry) + current.filterNot { it.url == canonical })
     }
 
     @Synchronized
-    fun toggleFavorite(url: String) {
+    fun toggleSaved(url: String, title: String?) = updateEntry(url) {
+        it.copy(saved = !it.saved, title = it.title ?: sanitizeWebPageTitle(title))
+    }
+
+    @Synchronized
+    fun toggleFavorite(url: String, title: String? = null) = updateEntry(url) {
+        it.copy(favorite = !it.favorite, title = it.title ?: sanitizeWebPageTitle(title))
+    }
+
+    @Synchronized
+    fun updateResume(url: String, source: String, positionMs: Long) = updateEntry(url) {
+        when {
+            !it.watched -> it
+            positionMs > 0 -> it.copy(resumeSource = source, positionMs = positionMs)
+            it.resumeSource == source -> it.copy(resumeSource = null, positionMs = 0)
+            else -> it
+        }
+    }
+
+    private fun updateEntry(url: String, update: (LibraryEntry) -> LibraryEntry) {
         val canonical = storableUrl(url) ?: return
         val current = libraryEntries.value
         val previous = current.firstOrNull { it.url == canonical }
-        if (previous != null) {
-            saveEntries(current.map { entry ->
-                if (entry.url == canonical) entry.copy(favorite = !entry.favorite) else entry
-            })
-        } else if (current.count(LibraryEntry::favorite) < MAX_ENTRIES) {
-            saveEntries(listOf(LibraryEntry(canonical, null, true)) + current)
-        }
+        val updated = update(previous ?: LibraryEntry(canonical, null))
+        saveEntries(
+            if (previous == null) listOf(updated) + current
+            else current.map { if (it.url == canonical) updated else it },
+        )
     }
 
     @Synchronized
@@ -73,14 +110,15 @@ internal class MediappLibrary(
     }
 
     private fun saveEntries(entries: List<LibraryEntry>) {
-        val updated = if (entries.size > MAX_ENTRIES) {
-            entries.toMutableList().apply { removeAt(indexOfLast { !it.favorite }) }
-        } else {
-            entries
-        }
+        val recent = entries.asSequence().filter { it.watched && !it.saved && !it.favorite }
+            .take(MAX_ENTRIES).map(LibraryEntry::url).toSet()
+        val updated = entries.filter { it.saved || it.favorite || it.url in recent }
         if (libraryEntries.value == updated) return
         write(ENTRIES_KEY, updated.joinToString("\n") { entry ->
-            "${entry.url}\t${if (entry.favorite) "1" else "0"}\t${entry.title.orEmpty()}"
+            listOf(
+                entry.url, marker(entry.favorite), marker(entry.saved), marker(entry.watched),
+                entry.resumeSource.orEmpty(), entry.positionMs.toString(), entry.title.orEmpty(),
+            ).joinToString("\t")
         })
         libraryEntries.value = updated
     }
@@ -92,7 +130,8 @@ internal class MediappLibrary(
     }
 
     companion object {
-        private const val ENTRIES_KEY = "entries_v1"
+        private const val ENTRIES_KEY = "entries_v2"
+        private const val LEGACY_ENTRIES_KEY = "entries_v1"
         private const val SOURCES_KEY = "sources_v1"
         private const val MAX_ENTRIES = 50
 
@@ -100,10 +139,25 @@ internal class MediappLibrary(
             input.takeIf { it.length <= 2_048 }?.let(MediaUrlPolicy::parse)
                 ?.takeIf { it.encodedQuery == null }?.toString()?.takeIf { it.length <= 2_048 }
 
+        private fun marker(value: Boolean): String = if (value) "1" else "0"
+
         private fun parseEntry(line: String): LibraryEntry? {
+            val parts = line.split('\t', limit = 7)
+            if (parts.size != 7) return null
+            val url = storableUrl(parts[0]) ?: return null
+            val source = parts[4].takeIf(String::isNotEmpty)
+            val watched = parts[3] == "1"
+            val position = parts[5].toLongOrNull()?.takeIf { it > 0 && watched && source != null } ?: 0
+            return LibraryEntry(
+                url, sanitizeWebPageTitle(parts[6]), parts[1] == "1", parts[2] == "1", watched,
+                source.takeIf { position > 0 }, position,
+            )
+        }
+
+        private fun parseLegacyEntry(line: String): LibraryEntry? {
             val parts = line.split('\t', limit = 3)
             if (parts.size != 3 || parts[1] !in setOf("0", "1")) return null
-            return LibraryEntry(storableUrl(parts[0]) ?: return null, sanitizeWebPageTitle(parts[2]), parts[1] == "1")
+            return LibraryEntry(storableUrl(parts[0]) ?: return null, sanitizeWebPageTitle(parts[2]), parts[1] == "1", saved = true)
         }
     }
 }

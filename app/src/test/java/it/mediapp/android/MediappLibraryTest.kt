@@ -22,7 +22,7 @@ class MediappLibraryTest {
         library.record("https://EXAMPLE.com/watch", null)
 
         assertEquals(
-            listOf(LibraryEntry(url, "Untitolo", true), LibraryEntry(newer, null, false)),
+            listOf(LibraryEntry(url, "Untitolo", favorite = true, watched = true), LibraryEntry(newer, null, watched = true)),
             openLibrary().entries.value,
         )
     }
@@ -43,12 +43,55 @@ class MediappLibraryTest {
         val library = openLibrary()
         val favorite = "https://example.com/favorite"
         library.toggleFavorite(favorite)
-        repeat(50) { library.record("https://example.com/video/$it", null) }
+        repeat(51) { library.record("https://example.com/video/$it", null) }
 
         val entries = openLibrary().entries.value
-        assertEquals(50, entries.size)
+        assertEquals(51, entries.size)
         assertEquals(LibraryEntry(favorite, null, true), entries.last())
         assertFalse(entries.any { it.url == "https://example.com/video/0" })
+    }
+
+    @Test fun savedAndFavoriteVideosOnlyEnterHistoryAfterPlayback() {
+        val url = "https://example.com/watch"
+        val library = openLibrary()
+        library.toggleSaved(url, "Dal catalogo")
+        library.toggleFavorite(url)
+        val saved = openLibrary().entries.value.single()
+        assertTrue(saved.saved)
+        assertTrue(saved.favorite)
+        assertFalse(saved.watched)
+        library.record(url, null)
+        library.toggleSaved(url, null)
+        val played = openLibrary().entries.value.single()
+        assertTrue(played.watched)
+        assertTrue(played.favorite)
+        assertFalse(played.saved)
+        assertEquals("Dal catalogo", played.title)
+    }
+
+    @Test fun legacyItemsRetainTitlesAndFavoritesWithoutInventingPlayback() {
+        val url = "https://example.com/legacy"
+        preferences["entries_v1"] = "$url\t1\tVideo precedente"
+        val library = openLibrary()
+        assertEquals(LibraryEntry(url, "Video precedente", favorite = true, saved = true),
+            library.entries.value.single())
+        library.record(url, null)
+        assertTrue(openLibrary().entries.value.single().watched)
+    }
+
+    @Test fun resumeSurvivesReloadAndIsClearedWithoutRemovingHistory() {
+        val url = "https://example.com/watch"
+        val library = openLibrary()
+        library.record(url, null)
+        library.updateResume(url, "source-a", 13_000)
+        val loaded = openLibrary()
+        assertEquals(13_000L, loaded.entries.value.single().positionMs)
+        loaded.updateResume(url, "source-b", 0)
+        assertEquals(13_000L, openLibrary().entries.value.single().positionMs)
+        loaded.updateResume(url, "source-a", 0)
+        val completed = openLibrary().entries.value.single()
+        assertEquals(0L, completed.positionMs)
+        assertTrue(completed.watched)
     }
 
     @Test fun sourceChangesSurviveReloadAndRespectTheLimit() {

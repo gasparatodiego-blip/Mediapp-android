@@ -71,7 +71,7 @@ internal fun HomeScreen(
     library: List<LibraryEntry>,
     sources: List<SavedSource>,
     onOpenLink: (String) -> Unit,
-    onToggleFavorite: (String) -> Unit,
+    onToggleFavorite: (String, String?) -> Unit,
     onAddSource: (String) -> Boolean,
     onRemoveSource: (String) -> Unit,
     scanResults: List<SourceScanResult>,
@@ -80,6 +80,7 @@ internal fun HomeScreen(
     onOpenScanResult: (SourceScanResult) -> Unit,
     searchState: SearchScreenState,
     onSearch: (String) -> Unit,
+    onToggleSaved: (String, String?) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by remember { mutableStateOf("") }
@@ -96,12 +97,14 @@ internal fun HomeScreen(
     }
     BackHandler(enabled = tab != HomeTab.Start) { changeTab(HomeTab.Start) }
     val resultsByUrl = remember(scanResults) { scanResults.associateBy { it.source.url } }
-    val visibleEntries = remember(library, tab, search) {
+    val savedEntries = remember(library) { library.filter(LibraryEntry::saved) }
+    val resumeEntries = remember(library) { library.filter { it.positionMs > 0 } }
+    val visibleEntries = remember(library, savedEntries, tab, search) {
         val selection = when (tab) {
             HomeTab.Start -> library.take(3)
             HomeTab.Favorites -> library.filter(LibraryEntry::favorite)
-            HomeTab.Library -> library.sortedBy { it.title.orEmpty().ifBlank { displayHost(it.url) }.lowercase() }
-            HomeTab.History -> library
+            HomeTab.Library -> savedEntries.sortedBy { it.title.orEmpty().ifBlank { displayHost(it.url) }.lowercase() }
+            HomeTab.History -> library.filter(LibraryEntry::watched)
             HomeTab.Sources -> emptyList()
         }
         if (tab == HomeTab.Start || search.isBlank()) selection else {
@@ -156,7 +159,7 @@ internal fun HomeScreen(
                         item { LinkEntryCard(linkInput, { linkInput = it }, openInput) }
                         remoteSearchItems(
                             remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
-                            submitSearch, onOpenLink,
+                            submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite,
                         )
                         item {
                             OutlinedButton(
@@ -166,17 +169,17 @@ internal fun HomeScreen(
                             ) { Text(stringResource(R.string.home_sources_title)) }
                         }
                         item {
-                            HomeShelf(R.string.home_continue, R.string.home_no_history, library.take(3),
-                                { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite)
+                            HomeShelf(R.string.home_continue, R.string.home_no_resume, resumeEntries.take(3),
+                                { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite, onToggleSaved)
                         }
                         item {
-                            HomeShelf(R.string.home_your_library, R.string.home_no_library, library.take(3),
-                                { changeTab(HomeTab.Library) }, onOpenLink, onToggleFavorite)
+                            HomeShelf(R.string.home_your_library, R.string.home_no_library, savedEntries.take(3),
+                                { changeTab(HomeTab.Library) }, onOpenLink, onToggleFavorite, onToggleSaved)
                         }
                         item {
                             HomeShelf(R.string.home_tab_favorites, R.string.home_no_favorites,
                                 library.filter(LibraryEntry::favorite).take(3),
-                                { changeTab(HomeTab.Favorites) }, onOpenLink, onToggleFavorite)
+                                { changeTab(HomeTab.Favorites) }, onOpenLink, onToggleFavorite, onToggleSaved)
                         }
                     }
                     HomeTab.Sources -> {
@@ -240,7 +243,7 @@ internal fun HomeScreen(
                         }
                         remoteSearchItems(
                             remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
-                            submitSearch, onOpenLink,
+                            submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite,
                         )
                         item {
                             SearchSourceSuggestions(sources) { url ->
@@ -297,7 +300,7 @@ internal fun HomeScreen(
                         item { HomeEmpty(message) }
                     }
                     items(visibleEntries, key = LibraryEntry::url) { entry ->
-                        LibraryCard(entry, onOpenLink, onToggleFavorite)
+                        LibraryCard(entry, onOpenLink, onToggleFavorite, onToggleSaved)
                     }
                 }
             }
@@ -363,7 +366,8 @@ private fun HomeShelf(
     entries: List<LibraryEntry>,
     onBrowse: () -> Unit,
     onOpen: (String) -> Unit,
-    onFavorite: (String) -> Unit,
+    onFavorite: (String, String?) -> Unit,
+    onToggleSaved: (String, String?) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -376,7 +380,7 @@ private fun HomeShelf(
         } else {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(entries, key = LibraryEntry::url) { entry ->
-                    Box(Modifier.width(250.dp)) { LibraryCard(entry, onOpen, onFavorite) }
+                    Box(Modifier.width(250.dp)) { LibraryCard(entry, onOpen, onFavorite, onToggleSaved) }
                 }
             }
         }
@@ -384,15 +388,30 @@ private fun HomeShelf(
 }
 
 @Composable
-private fun LibraryCard(entry: LibraryEntry, onOpen: (String) -> Unit, onFavorite: (String) -> Unit) {
+private fun LibraryCard(
+    entry: LibraryEntry,
+    onOpen: (String) -> Unit,
+    onFavorite: (String, String?) -> Unit,
+    onToggleSaved: (String, String?) -> Unit,
+) {
     val host = displayHost(entry.url)
     val title = entry.title.orEmpty().ifBlank { host }
+    val positionSeconds = entry.positionMs / 1_000
     SavedLinkCard(
         title = title,
         host = if (title == host) entry.url.removePrefix("https://") else host,
         onOpen = { onOpen(entry.url) },
         action = if (entry.favorite) R.string.home_unfavorite else R.string.home_favorite,
-        onAction = { onFavorite(entry.url) },
+        onAction = { onFavorite(entry.url, entry.title) },
+        openLabel = if (entry.positionMs > 0) R.string.home_resume else R.string.home_open_saved,
+        status = if (entry.positionMs > 0) {
+            stringResource(R.string.home_resume_position, positionSeconds / 60, positionSeconds % 60)
+        } else null,
+        extraAction = {
+            TextButton(onClick = { onToggleSaved(entry.url, entry.title) }) {
+                Text(stringResource(if (entry.saved) R.string.home_unsave else R.string.home_save))
+            }
+        },
     )
 }
 
@@ -405,6 +424,7 @@ private fun SavedLinkCard(
     onAction: () -> Unit,
     status: String? = null,
     openLabel: Int = R.string.home_open_saved,
+    extraAction: @Composable () -> Unit = {},
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -424,6 +444,7 @@ private fun SavedLinkCard(
             Column {
                 OutlinedButton(onClick = onOpen) { Text(stringResource(openLabel)) }
                 TextButton(onClick = onAction) { Text(stringResource(action)) }
+                extraAction()
             }
         }
     }
