@@ -103,7 +103,8 @@ class PlayerFixtureTest {
         }
         compose.waitUntil(10_000) {
             compose.runOnUiThread {
-                active.playbackState == Player.STATE_READY && active.currentCues.cues.any { it.text == "Test subtitle" }
+                active.playbackState == Player.STATE_READY &&
+                    active.currentCues.cues.any { it.text.toString() == "Test subtitle" }
             }
         }
         compose.runOnUiThread {
