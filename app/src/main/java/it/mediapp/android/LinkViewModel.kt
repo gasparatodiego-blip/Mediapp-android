@@ -26,10 +26,13 @@ internal class LinkState(
     val playbackSource: HttpUrl? = null,
     val webSourcePage: HttpUrl? = null,
 ) {
+    val libraryUrl: String
+        get() = webSourcePage?.toString() ?: input
+
     val webFallbackPage: HttpUrl?
         get() = when (error) {
             LinkError.AccessDenied, LinkError.InvalidSource, LinkError.IncompatibleFormat,
-            LinkError.Playback -> webSourcePage.takeIf { retryUrl == null }
+            LinkError.Playback, LinkError.Network -> webSourcePage.takeIf { retryUrl == null }
             else -> null
         }
 }
@@ -138,7 +141,7 @@ internal class LinkViewModel(
     }
 
     private fun preferredCandidate(state: LinkState): HttpUrl? {
-        val savedSource = library?.entry(state.input)?.resumeSource?.substringBefore(':')
+        val savedSource = library?.entry(state.libraryUrl)?.resumeSource?.substringBefore(':')
         return state.candidates.singleOrNull()
             ?: savedSource?.let { hash -> state.candidates.firstOrNull { fingerprint(it) == hash } }
     }
@@ -154,15 +157,15 @@ internal class LinkViewModel(
         val video = playback.video ?: return
         val source = playback.playbackSource ?: return
         if (mutableState.value !== playback) return
-        store.record(playback.input, playback.title, PlaybackBookmarkKey(source, video.format).storageKey())
+        store.record(playback.libraryUrl, playback.title, PlaybackBookmarkKey(source, video.format).storageKey())
     }
 
     fun resumePosition(playback: LinkState): Long {
         val video = playback.video ?: return 0L
         val source = playback.playbackSource ?: return 0L
         val key = PlaybackBookmarkKey(source, video.format)
-        if (library != null && MediappLibrary.storableUrl(playback.input) != null) {
-            return library.entry(playback.input)?.takeIf { it.resumeSource == key.storageKey() }?.positionMs ?: 0L
+        if (library != null && MediappLibrary.storableUrl(playback.libraryUrl) != null) {
+            return library.entry(playback.libraryUrl)?.takeIf { it.resumeSource == key.storageKey() }?.positionMs ?: 0L
         }
         return resumePositions[key] ?: 0L
     }
@@ -175,8 +178,8 @@ internal class LinkViewModel(
         if (current.video != null && current.video !== video) return
         val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
         val key = PlaybackBookmarkKey(source, video.format)
-        if (library != null && MediappLibrary.storableUrl(playback.input) != null) {
-            library.updateResume(playback.input, key.storageKey(), position, durationMs)
+        if (library != null && MediappLibrary.storableUrl(playback.libraryUrl) != null) {
+            library.updateResume(playback.libraryUrl, key.storageKey(), position, durationMs)
             return
         }
         resumePositions.remove(key)
@@ -192,7 +195,7 @@ internal class LinkViewModel(
         if (mutableState.value.video === video) {
             val key = PlaybackBookmarkKey(source, video.format)
             resumePositions.remove(key)
-            library?.updateResume(playback.input, key.storageKey(), 0)
+            library?.updateResume(playback.libraryUrl, key.storageKey(), 0)
         }
     }
 

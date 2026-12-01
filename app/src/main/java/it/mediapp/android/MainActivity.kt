@@ -119,6 +119,7 @@ internal fun MediappScreen(
             val state by model.state.collectAsStateWithLifecycle()
             val homeState = rememberSaveableStateHolder()
             var showLink by rememberSaveable { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
+            var openSiteOnEntry by rememberSaveable { mutableStateOf(false) }
             val sources by library.sources.collectAsStateWithLifecycle()
             var scanRequested by remember { mutableStateOf(false) }
             var scanResults by remember(sources) { mutableStateOf(emptyList<SourceScanResult>()) }
@@ -130,6 +131,7 @@ internal fun MediappScreen(
             }
             val openLink: (String) -> Unit = { url ->
                 scanRequested = false
+                openSiteOnEntry = false
                 model.openLink(url)
                 showLink = true
             }
@@ -143,6 +145,8 @@ internal fun MediappScreen(
                 LinkScreen(
                     state, model, client, window, goHome, entries,
                     library::toggleSaved, library::toggleFavorite,
+                    openSiteOnEntry = openSiteOnEntry,
+                    onSiteRequestHandled = { openSiteOnEntry = false },
                 )
             } else {
                 val entries by library.entries.collectAsStateWithLifecycle()
@@ -159,6 +163,16 @@ internal fun MediappScreen(
                         onScan = { scanRequested = true },
                         onOpenScanResult = { openLink(it.source.url) },
                         onOpenLink = openLink,
+                        onBrowseLink = { url ->
+                            if (MediaUrlPolicy.parse(url) == null) {
+                                openLink(url)
+                            } else {
+                                scanRequested = false
+                                model.edit(url)
+                                openSiteOnEntry = true
+                                showLink = true
+                            }
+                        },
                         onToggleFavorite = library::toggleFavorite,
                         onToggleSaved = library::toggleSaved,
                         onAddSource = { url ->
@@ -197,12 +211,21 @@ private fun LinkScreen(
     entries: List<LibraryEntry>,
     onToggleSaved: (String, String?) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
+    openSiteOnEntry: Boolean,
+    onSiteRequestHandled: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     var browserPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
+    var savedWebPage by remember(state.input) { mutableStateOf<Bundle?>(null) }
     var lastWebPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var browserError by remember(state.input) { mutableStateOf<LinkError?>(null) }
+    LaunchedEffect(openSiteOnEntry, state.input) {
+        if (openSiteOnEntry) {
+            pendingPage = MediaUrlPolicy.parse(state.input)
+            onSiteRequestHandled()
+        }
+    }
     LaunchedEffect(state) {
         state.webFallbackPage?.let { pendingPage = it }
     }
@@ -241,6 +264,8 @@ private fun LinkScreen(
                 window = window,
                 onDismiss = { browserPage = null },
                 fallbackMessage = state.error?.messageId?.takeIf { state.webFallbackPage == page },
+                savedPage = savedWebPage,
+                onSavePage = { savedWebPage = it },
                 onCandidates = { candidates, title, sourcePage ->
                     if (candidates.isNotEmpty()) {
                         lastWebPage = sourcePage
@@ -252,6 +277,12 @@ private fun LinkScreen(
             )
             return@Scaffold
         }
+        val returnToPage = {
+            val sourcePage = state.webSourcePage
+            model.cancel()
+            if (sourcePage != null) pendingPage = sourcePage
+        }
+        BackHandler(enabled = !fullscreen && state.video != null && state.webSourcePage != null) { returnToPage() }
         val scrollState = rememberScrollState()
         val screenModifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
         Column(
@@ -347,7 +378,7 @@ private fun LinkScreen(
                     ))
                 }
                 if (!fullscreen) {
-                    MediappLibrary.storableUrl(state.input)?.let { url ->
+                    MediappLibrary.storableUrl(state.libraryUrl)?.let { url ->
                         val entry = entries.firstOrNull { it.url == url }
                         TextButton(onClick = { onToggleSaved(url, state.title) }) {
                             Text(stringResource(if (entry?.saved == true) R.string.home_unsave else R.string.home_save))
@@ -361,7 +392,9 @@ private fun LinkScreen(
                             Text(stringResource(R.string.choose_another_source))
                         }
                     }
-                    TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
+                    TextButton(onClick = returnToPage) {
+                        Text(stringResource(if (state.webSourcePage != null) R.string.web_session_return else R.string.close_player))
+                    }
                 }
             }
         }

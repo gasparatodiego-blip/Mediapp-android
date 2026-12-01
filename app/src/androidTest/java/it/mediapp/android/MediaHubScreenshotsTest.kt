@@ -1,7 +1,5 @@
 package it.mediapp.android
 
-import android.graphics.Bitmap
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -19,7 +17,6 @@ class MediaHubScreenshotsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun capturesTheFourMediaHubDestinations() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val automation = instrumentation.uiAutomation
         val directory = "/data/local/tmp/media-hub-screenshots"
@@ -35,18 +32,8 @@ class MediaHubScreenshotsTest {
             compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and
                 hasText(compose.activity.getString(label))).performClick()
             compose.waitForIdle()
-            val screenshot = requireNotNull(automation.takeScreenshot())
-            try {
-                val (output, input) = automation.executeShellCommandRw("cat > $directory/$filename.png")
-                ParcelFileDescriptor.AutoCloseInputStream(output).use { completion ->
-                    ParcelFileDescriptor.AutoCloseOutputStream(input).use {
-                        check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
-                    }
-                    completion.readBytes()
-                }
-            } finally {
-                screenshot.recycle()
-            }
+            val output = automation.executeShellCommand("screencap -p $directory/$filename.png")
+            ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
         }
     }
 }

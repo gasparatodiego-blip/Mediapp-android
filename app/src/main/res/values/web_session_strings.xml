@@ -7,4 +7,9 @@
     <string name="web_session_no_candidates">Nessun link trasferibile al player integrato. Se il sito lo consente, puoi guardare il video qui o avviarlo e ripetere la ricerca.</string>
     <string name="web_session_scan_timeout">La pagina non ha risposto alla ricerca. Riprova dopo il caricamento.</string>
     <string name="web_session_fallback">Apri il player del sito</string>
+    <string name="web_session_back">Pagina precedente</string>
+    <string name="web_session_reload">Ricarica pagina</string>
+    <string name="web_session_page_timeout">La pagina impiega troppo tempo a rispondere.</string>
+    <string name="web_session_open_site">Apri sito</string>
+    <string name="web_session_return">Torna alla pagina web</string>
 </resources>

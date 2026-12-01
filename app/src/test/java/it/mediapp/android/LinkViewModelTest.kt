@@ -180,6 +180,28 @@ class LinkViewModelTest {
         assertNull(model.state.value.video)
     }
 
+    @Test fun webPlaybackRecordsAndResumesTheDetailInsteadOfTheLandingPage() {
+        val records = mutableMapOf<String, String>()
+        val store = MediappLibrary(records::get) { key, value -> records[key] = value }
+        val home = "https://example.com/"
+        val detail = "https://example.com/detail".toHttpUrl()
+        val media = "https://example.com/video.mp4".toHttpUrl()
+        val direct = resolving { MediaResolution.Video(it, MediaFormat.MP4) }
+        val model = LinkViewModel(direct, direct, store)
+        model.edit(home)
+        model.acceptWebCandidates(listOf(media), "Video di prova", detail)
+
+        val playback = model.state.value
+        model.playbackStarted(playback)
+        model.savePosition(playback, 12_000, 30_000)
+
+        assertNull(store.entry(home))
+        assertEquals(12_000L, store.entry(detail.toString())?.positionMs)
+        assertEquals(12_000L, model.resumePosition(playback))
+        model.playbackCompleted(playback)
+        assertEquals(0L, store.entry(detail.toString())?.positionMs)
+    }
+
     @Test fun singleWebCandidateOpensPlaybackOnlyAfterVerification() {
         val candidate = "https://cdn.example.com/clip.mp4".toHttpUrl()
         val resolved = "https://media.example.com/clip.mp4".toHttpUrl()
