@@ -32,13 +32,26 @@ internal fun Document.mediaBaseUrl(pageUrl: HttpUrl): HttpUrl? {
     return if (baseHref.isNullOrEmpty()) pageUrl else MediaUrlPolicy.redirect(pageUrl, baseHref)
 }
 
-/** A page script can populate an inline iframe after the initial HTML request. */
-internal fun hasInteractiveFrame(document: Document, pageUrl: HttpUrl): Boolean =
-    extractIframeUrls(document, pageUrl).isNotEmpty() ||
-        document.select("iframe:not([sandbox])").any { frame ->
-            frame.closest("template") == null &&
-                (frame.hasAttr("srcdoc") || frame.attr("src").isBlank())
+/** Marks frames that can be inspected or used in the page's original WebView context. */
+internal fun hasInteractiveFrame(document: Document, pageUrl: HttpUrl): Boolean {
+    if (!MediaUrlPolicy.allows(pageUrl)) return false
+    if (extractIframeUrls(document, pageUrl).isNotEmpty()) return true
+    val baseUrl = document.mediaBaseUrl(pageUrl)
+    return document.select("iframe").any { frame ->
+        if (frame.closest("template, noscript") != null) return@any false
+        val src = frame.attr("src").trim()
+        val inline = frame.hasAttr("srcdoc") || src.isEmpty()
+        if (inline) return@any !frame.hasAttr("sandbox")
+        val mediaPermissions = frame.attr("allow").split(';').any { directive ->
+            val feature = directive.trim().takeWhile { !it.isWhitespace() }
+            feature.equals("fullscreen", ignoreCase = true) ||
+                feature.equals("picture-in-picture", ignoreCase = true)
         }
+        // A declared player remains embedded. Browser origin isolation, CSP and sandbox still apply.
+        (frame.hasAttr("allowfullscreen") || mediaPermissions) &&
+            MediaUrlPolicy.resolveReference(baseUrl, src) != null
+    }
+}
 
 /** Reads the live DOM and returns an array of candidate URLs for native validation. */
 internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
@@ -98,12 +111,52 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
             'application/dash+xml',
         ];
         if (type && !supportedTypes.includes(type)) return;
-        const candidate = secureUrl !== null ? secureUrl : (type ? rootUrl : null);
+        const candidate = secureUrl !== null ? secureUrl : rootUrl;
         if (!candidate || !candidate.toLowerCase().startsWith('https://')) return;
 
         const authority = candidate.slice(8).split(/[/?#]/, 1)[0];
         if (!authority || /[@\s\\]/.test(authority)) return;
-        addUrl(candidate);
+        try {
+            if (secureUrl === null && !type && !/\.(mp4|m3u8|mpd)$/i.test(new URL(candidate).pathname)) return;
+            addUrl(candidate);
+        } catch (ignored) {
+            // Invalid URL.
+        }
+    }
+
+    function inspectStructuredVideo(doc) {
+        const scripts = doc.querySelectorAll('script[type="application/ld+json" i]');
+        const videoTypes = ['VideoObject', 'https://schema.org/VideoObject', 'http://schema.org/VideoObject'];
+        let blocks = 0;
+        for (const script of scripts) {
+            if (script.closest('template, noscript')) continue;
+            if (++blocks > 12 || urls.length >= maxUrls) break;
+            const raw = script.textContent;
+            if (raw.length > 65536) continue;
+            let root;
+            try {
+                root = JSON.parse(raw);
+            } catch (ignored) {
+                continue;
+            }
+            const pending = [root];
+            for (let index = 0; index < pending.length && index < 128 && urls.length < maxUrls; index++) {
+                const node = pending[index];
+                if (!node || typeof node !== 'object') continue;
+                if (Array.isArray(node)) {
+                    pending.push(...node.slice(0, Math.max(0, 128 - pending.length)));
+                    continue;
+                }
+                const types = Array.isArray(node['@type']) ? node['@type'] : [node['@type']];
+                const content = typeof node.contentUrl === 'string' ? node.contentUrl.trim() : '';
+                if (types.some(type => videoTypes.includes(type)) && /^https:\/\/[^/?#@\s\\]+/i.test(content)) {
+                    addUrl(content);
+                }
+                for (const key of ['@graph', 'mainEntity', 'video']) {
+                    if (pending.length < 128 && Object.prototype.hasOwnProperty.call(node, key)) pending.push(node[key]);
+                }
+            }
+        }
     }
 
     function inspect(doc, depth, isInlineFrame = false) {
@@ -151,6 +204,7 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
     if (document.location.protocol === 'https:') {
         inspect(document, 0);
         if (urls.length === 0) inspectSecureOpenGraph(document);
+        if (urls.length === 0) inspectStructuredVideo(document);
     }
     return urls;
 })()

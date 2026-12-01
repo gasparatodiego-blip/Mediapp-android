@@ -43,6 +43,37 @@ class HttpsPlaybackResolutionTest {
         }
     }
 
+    @Test fun resolvesVideoObjectWithAnExtensionlessContentUrl() = runBlocking {
+        val markup = """
+            <script type="application/ld+json">
+            {"@context":"https://schema.org","@graph":[
+              {"@type":"WebPage","contentUrl":"https://example.com/decoy.mp4"},
+              {"@type":["MediaObject","VideoObject"],"contentUrl":"$STREAM","embedUrl":"https://example.com/player"}
+            ]}
+            </script>
+        """.trimIndent()
+        assertPlayback(analyze(PAGE, markup), STREAM, MediaFormat.MP4)
+    }
+
+    @Test fun resolvesOpenGraphMediaWithoutMimeWhenTheUrlHasAKnownExtension() = runBlocking {
+        val markup = """<meta property="og:video:url" content="$HLS">"""
+        assertPlayback(analyze(PAGE, markup), HLS, MediaFormat.HLS)
+    }
+
+    @Test fun ignoresNonVideoJsonLdAndVideoObjectsWithoutAnAllowedContentUrl() = runBlocking {
+        val markup = """
+            <script type="application/ld+json">
+            [{"@type":"WebPage","contentUrl":"$MP4"},
+             {"@type":"VideoObject","embedUrl":"$MP4","contentUrl":"https://127.0.0.1/clip.mp4"},
+             {"@type":"VideoObject","contentUrl":"http://example.com/stream"}]
+            </script>
+            <template><script type="application/ld+json">
+            {"@type":"VideoObject","contentUrl":"$MP4"}
+            </script></template>
+        """.trimIndent()
+        assertEquals(LinkError.Unsupported, analyze(PAGE, markup).error)
+    }
+
     @Test fun reportsUnsupportedPageAndInvalidUrlWithoutOpeningPlayback() = runBlocking {
         val emptyPage = analyze(PAGE, "<html><title>Pagina senza video</title></html>")
         assertEquals(LinkError.Unsupported, emptyPage.error)
@@ -58,7 +89,7 @@ class HttpsPlaybackResolutionTest {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val (type, body) = when (request.url.toString()) {
-                MP4 -> "video/mp4" to "0000ftypisom"
+                MP4, STREAM -> "video/mp4" to "0000ftypisom"
                 HLS -> "application/vnd.apple.mpegurl" to "#EXTM3U\n#EXT-X-ENDLIST"
                 DASH -> "application/dash+xml" to "<MPD type=\"static\"></MPD>"
                 PAGE -> "text/html" to markup
@@ -86,6 +117,7 @@ class HttpsPlaybackResolutionTest {
     }
 
     private companion object {
+        const val STREAM = "https://example.com/opaque-playback"
         const val PAGE = "https://example.com/"
         const val MP4 = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
         const val HLS = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"

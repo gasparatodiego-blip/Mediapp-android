@@ -4,6 +4,6 @@
     <string name="web_session_scan">Cerca video nella pagina</string>
     <string name="web_session_navigation_blocked">La pagina ha tentato di aprire un indirizzo fuori dal sito di partenza.</string>
     <string name="web_session_load_failed">Impossibile caricare la pagina.</string>
-    <string name="web_session_no_candidates">Non è stato trovato un link video compatibile. Avvia il video nella pagina e riprova.</string>
+    <string name="web_session_no_candidates">Nessun link trasferibile al player integrato. Se il sito lo consente, puoi guardare il video qui o avviarlo e ripetere la ricerca.</string>
     <string name="web_session_scan_timeout">La pagina non ha risposto alla ricerca. Riprova dopo il caricamento.</string>
 </resources>

@@ -81,7 +81,7 @@ internal fun MediaType.isHtml(): Boolean =
     type == "text" && subtype == "html" || type == "application" && subtype == "xhtml+xml"
 
 private const val MAX_HTML_BYTES = 512L * 1024
-private const val MAX_CANDIDATES = 10
+internal const val MAX_CANDIDATES = 10
 private val SUPPORTED_MEDIA_TYPES = setOf(
     "video/mp4", "application/mp4", "application/octet-stream", "binary/octet-stream",
     "application/vnd.apple.mpegurl", "application/mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
@@ -104,6 +104,7 @@ private fun extractVideoUrls(document: Document, pageUrl: HttpUrl): List<HttpUrl
         .take(MAX_CANDIDATES)
         .toList()
     return declaredSources.ifEmpty { extractSecureOpenGraphVideo(document) }
+        .ifEmpty { extractStructuredVideoUrls(document).toList() }
 }
 
 internal fun pageTitle(html: String): String? = pageTitle(Jsoup.parse(html))
@@ -126,14 +127,16 @@ private fun extractSecureOpenGraphVideo(document: Document): List<HttpUrl> {
 
     val type = types.singleOrNull()?.attr("content").orEmpty()
     if (!isPlausibleMediaType(type)) return emptyList()
-    val candidate = secureTags.singleOrNull()
-        ?: videoRoots.singleOrNull()?.takeIf { type.substringBefore(';').isNotBlank() }
-        ?: return emptyList()
-
-    return listOfNotNull(MediaUrlPolicy.parse(candidate.attr("content")))
+    val candidate = secureTags.singleOrNull() ?: videoRoots.singleOrNull() ?: return emptyList()
+    val url = MediaUrlPolicy.parse(candidate.attr("content")) ?: return emptyList()
+    val hasMime = type.substringBefore(';').isNotBlank()
+    return if (secureTags.isNotEmpty() || hasMime || url.hasSupportedMediaExtension()) listOf(url) else emptyList()
 }
 
 private fun isPlausibleMediaType(value: String): Boolean {
     val type = value.substringBefore(';').trim().lowercase()
     return type.isEmpty() || type in SUPPORTED_MEDIA_TYPES
 }
+
+private fun HttpUrl.hasSupportedMediaExtension(): Boolean =
+    pathSegments.last().substringAfterLast('.', "").lowercase() in setOf("mp4", "m3u8", "mpd")

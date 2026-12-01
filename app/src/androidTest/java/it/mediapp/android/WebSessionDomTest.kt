@@ -140,6 +140,27 @@ class WebSessionDomTest {
         )
     }
 
+    @Test fun findsVideoObjectAddedByJavascript() {
+        val html = """
+            <script>
+                function addMetadata() {
+                    const metadata = document.createElement('script');
+                    metadata.type = 'application/ld+json';
+                    metadata.textContent = JSON.stringify({
+                        '@type': 'VideoObject',
+                        contentUrl: 'https://stream.example.net/stream',
+                        embedUrl: 'https://stream.example.net/embed'
+                    });
+                    document.head.append(metadata);
+                }
+            </script>
+        """.trimIndent()
+        assertEquals(
+            listOf("https://stream.example.net/stream".toHttpUrl()),
+            sampleFixture(mapOf(page to html), "addMetadata()"),
+        )
+    }
+
     @Test fun samplesAtMostTenDistinctDeclaredCandidatesInOrder() {
         val fixture = (1..12).joinToString(
             separator = "\n",

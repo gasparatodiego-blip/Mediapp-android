@@ -69,6 +69,7 @@ dependencies {
     implementation(libs.media3.okhttp)
     implementation(libs.okhttp)
     implementation(libs.jsoup)
+    implementation(libs.gson)
     coreLibraryDesugaring(libs.desugar.jdk)
     implementation(libs.coroutines)
     testImplementation(libs.junit)
