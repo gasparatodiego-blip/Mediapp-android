@@ -90,6 +90,14 @@ class MainActivity : ComponentActivity() {
         }
         ViewModelProvider(this, factory)[LinkViewModel::class.java]
     }
+    private val searchModel by lazy {
+        val factory = viewModelFactory {
+            initializer {
+                SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+            }
+        }
+        ViewModelProvider(this, factory)[SearchViewModel::class.java]
+    }
     private val library by lazy { MediappLibrary(applicationContext) }
     private var shareRevision by mutableIntStateOf(0)
 
@@ -126,9 +134,8 @@ class MainActivity : ComponentActivity() {
                     }
                     val openLink: (String) -> Unit = { url ->
                         scanRequested = false
-                        model.edit(url)
+                        model.openLink(url)
                         showLink = true
-                        model.analyze()
                     }
                     if (showLink) {
                         val goHome = {
@@ -139,24 +146,31 @@ class MainActivity : ComponentActivity() {
                         LinkScreen(state, model, client, window, goHome, library::record)
                     } else {
                         val entries by library.entries.collectAsStateWithLifecycle()
+                        val searchState by searchModel.state.collectAsStateWithLifecycle()
                         homeState.SaveableStateProvider("home") {
                             HomeScreen(
                                 library = entries,
                                 sources = sources,
                                 scanResults = scanResults,
                                 scanning = scanRequested,
+                                searchState = searchState,
+                                onSearch = { query -> searchModel.search(query, sources) },
                                 onScan = { scanRequested = true },
                                 onOpenScanResult = { openLink(it.source.url) },
                                 onOpenLink = openLink,
                                 onToggleFavorite = library::toggleFavorite,
                                 onAddSource = { url ->
                                     library.addSource(url).also { added ->
-                                        if (added) scanRequested = false
+                                        if (added) {
+                                            scanRequested = false
+                                            searchModel.resetResults()
+                                        }
                                     }
                                 },
                                 onRemoveSource = { url ->
                                     scanRequested = false
                                     library.removeSource(url)
+                                    searchModel.resetResults()
                                 },
                             )
                         }

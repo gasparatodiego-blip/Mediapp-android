@@ -44,6 +44,11 @@ internal class LinkViewModel(
         mutableState.value = LinkState(input)
     }
 
+    fun openLink(input: String) {
+        edit(input)
+        analyze()
+    }
+
     fun analyze() {
         if (mutableState.value.analyzing) return
         val input = mutableState.value.input

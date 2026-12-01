@@ -78,10 +78,13 @@ internal fun HomeScreen(
     scanning: Boolean,
     onScan: () -> Unit,
     onOpenScanResult: (SourceScanResult) -> Unit,
+    searchState: SearchScreenState,
+    onSearch: (String) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
+    var remoteQuery by rememberSaveable { mutableStateOf(searchState.query) }
     var sourceInput by remember { mutableStateOf("") }
     var sourceError by remember { mutableStateOf(false) }
     var sourceAdded by remember { mutableStateOf(false) }
@@ -112,6 +115,10 @@ internal fun HomeScreen(
     val openInput = {
         focus.clearFocus()
         onOpenLink(linkInput.trim())
+    }
+    val submitSearch = {
+        focus.clearFocus()
+        onSearch(remoteQuery.trim())
     }
     val addSource = {
         sourceAdded = onAddSource(sourceInput.trim())
@@ -147,6 +154,10 @@ internal fun HomeScreen(
                 when (tab) {
                     HomeTab.Start -> {
                         item { LinkEntryCard(linkInput, { linkInput = it }, openInput) }
+                        remoteSearchItems(
+                            remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
+                            submitSearch, onOpenLink,
+                        )
                         item {
                             OutlinedButton(
                                 onClick = { changeTab(HomeTab.Sources) },
@@ -225,6 +236,16 @@ internal fun HomeScreen(
                                     Text(stringResource(R.string.home_scan_running))
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 }
+                            }
+                        }
+                        remoteSearchItems(
+                            remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
+                            submitSearch, onOpenLink,
+                        )
+                        item {
+                            SearchSourceSuggestions(sources) { url ->
+                                focus.clearFocus()
+                                onAddSource(url)
                             }
                         }
                     }
