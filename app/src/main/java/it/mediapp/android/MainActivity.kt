@@ -277,8 +277,7 @@ private fun LinkScreen(
                         if (state.retryUrl != null) model.retryPlayback() else model.analyze()
                     }) {
                         Text(stringResource(
-                            if (state.retryUrl != null || state.error == LinkError.Playback) R.string.retry_playback
-                            else R.string.analyze,
+                            if (state.retryUrl != null) R.string.retry_playback else R.string.analyze,
                         ))
                     }
                 }

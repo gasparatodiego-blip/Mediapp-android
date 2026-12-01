@@ -247,7 +247,7 @@ private class WebSessionState(private val initialPage: HttpUrl) {
     fun scan(onCandidates: (List<HttpUrl>, String?, HttpUrl) -> Unit) {
         val activeView = view ?: return
         val page = activeView.url ?: return
-        val sourcePage = MediaUrlPolicy.parse(page) ?: return
+        val sourcePage = MediaUrlPolicy.parse(page.substringBefore('#')) ?: return
         if (!ready || activeScan != null || !MediaUrlPolicy.sameOrigin(initialPage, sourcePage)) return
         val scan = Any()
         activeScan = scan
