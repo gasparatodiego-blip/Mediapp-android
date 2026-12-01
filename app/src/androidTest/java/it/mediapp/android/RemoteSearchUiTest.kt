@@ -68,7 +68,7 @@ class RemoteSearchUiTest {
         compose.runOnIdle {
             assertEquals(LibraryEntry(page, title, saved = true), store.entries.value.single())
         }
-        compose.onNode(card).performClick()
+        compose.onNode(hasAnyAncestor(card) and hasText(title)).performClick()
 
         compose.runOnIdle { assertEquals(page, opened) }
     }

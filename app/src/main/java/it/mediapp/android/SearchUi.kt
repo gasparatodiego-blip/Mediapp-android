@@ -1,5 +1,6 @@
 package it.mediapp.android
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -132,12 +134,11 @@ private fun SearchResultCard(
     onToggleFavorite: (String, String?) -> Unit,
 ) {
     val url = result.pageUrl.toString()
-    Card(
-        onClick = { onOpen(url) },
-        modifier = Modifier.fillMaxWidth().testTag("remote-search-result:$url"),
-    ) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("remote-search-result:$url")) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClick = { onOpen(url) })
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -151,7 +152,9 @@ private fun SearchResultCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (MediappLibrary.storableUrl(url) != null) {
+        }
+        if (MediappLibrary.storableUrl(url) != null) {
+            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                 TextButton(onClick = { onToggleSaved(url, result.title) }) {
                     Text(stringResource(if (entry?.saved == true) R.string.home_unsave else R.string.home_save))
                 }
