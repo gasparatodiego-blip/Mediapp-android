@@ -36,7 +36,11 @@ internal data class SearchResult(
     val description: String? = null,
     val year: Int? = null,
     val posterUrl: HttpUrl? = null,
+    val directVideo: Boolean = false,
+    val episodes: List<CatalogEpisode> = emptyList(),
 )
+
+internal data class CatalogEpisode(val season: Int, val number: Int, val title: String, val videoUrl: HttpUrl)
 
 internal enum class SearchSourceStatus {
     Found, Empty, Unsupported, Invalid, Timeout, NetworkError, Incompatible,

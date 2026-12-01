@@ -13,6 +13,42 @@ La sessione interattiva conserva i cookie del sito in WebView. Il player nativo 
 
 Per provare il rilevamento statico usa le fixture [HTML di MDN](https://mdn.github.io/learning-area/html/multimedia-and-embedding/video-and-audio-content/multiple-video-formats.html) e [MP4 CC0 di MDN](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4). I test HLS/DASH usano versioni pubbliche di **Big Buck Bunny**, © 2008 Blender Foundation, CC BY 3.0. [HLS Mux](https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8) · [DASH Akamai](https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd) · [Licenza](https://peach.blender.org/about/)
 
+## Cataloghi
+
+In **Sorgenti**, aggiungi `https://archive.org/details/prelinger` e tocca **Sfoglia catalogo**. Apri **About Bananas** e tocca **Play** per provare un film dichiarato di pubblico dominio da Internet Archive.
+
+Per un catalogo del quale disponi delle autorizzazioni, aggiungi l'URL HTTPS del suo feed con percorso `.json`. Mediapp supporta JSON Feed 1.0 e 1.1 con allegati video dichiarati. Un allegato può avere tipo `video/mp4`, `application/vnd.apple.mpegurl`, `application/x-mpegurl` o `application/dash+xml`. Usa un URL HTTPS del contenuto e compila il titolo dell'item. Per una serie aggiungi lo stesso oggetto `_mediapp.series` a ogni episodio con i relativi numeri di stagione ed episodio.
+
+```json
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Catalogo di esempio",
+  "items": [
+    {
+      "id": "episodio-1",
+      "title": "Primo episodio",
+      "content_text": "Video concesso dal titolare del feed.",
+      "attachments": [
+        {
+          "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+          "mime_type": "video/mp4"
+        }
+      ],
+      "_mediapp": {
+        "series": {
+          "title": "Serie di esempio",
+          "url": "https://example.com/serie",
+          "season": 1,
+          "episode": 1
+        }
+      }
+    }
+  ]
+}
+```
+
+Il valore `series.url` identifica la serie e deve coincidere in tutti i suoi episodi. Da **Sfoglia catalogo**, apri la scheda della serie e scegli un episodio. Alla fine della riproduzione viene aperto l'episodio successivo già presente nel feed.
+
 ## Installazione
 
 Apri il run verde **Android debug** nella PR, scarica l’artifact `mediapp-debug`, estrai il file `app-debug.apk` e apri il file estratto. È un APK debug firmato per Android 8.0 o successivo. Le build con certificati diversi richiedono una diagnosi prima di sostituire un’installazione precedente. [Installazione e diagnostica Samsung](docs/installazione-apk.md)

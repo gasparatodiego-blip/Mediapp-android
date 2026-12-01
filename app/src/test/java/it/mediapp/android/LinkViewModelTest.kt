@@ -70,6 +70,31 @@ class LinkViewModelTest {
         assertFalse(model.state.value.analyzing)
     }
 
+    @Test fun episodeQueueProbesTheNextEpisodeAfterPlaybackCompletes() {
+        val episodes = listOf(
+            CatalogEpisode(1, 2, "Prima puntata", "https://example.com/episode-1.mp4".toHttpUrl()),
+            CatalogEpisode(2, 1, "Seconda puntata", "https://example.com/episode-2.mp4".toHttpUrl()),
+        )
+        val requested = mutableListOf<HttpUrl>()
+        val model = LinkViewModel(
+            resolver = resolving { error("Declared media must use the direct probe") },
+            directResolver = resolving {
+                requested += it
+                MediaResolution.Video(it, MediaFormat.MP4)
+            },
+        )
+
+        model.openEpisodes(episodes)
+        val first = model.state.value
+        assertEquals(episodes.first().title, first.title)
+        model.playbackCompleted(first)
+        val second = model.state.value
+        assertEquals(episodes.last().title, second.title)
+        model.playbackCompleted(first)
+        model.playbackCompleted(second)
+        assertEquals(episodes.map(CatalogEpisode::videoUrl), requested)
+    }
+
     @Test fun failedSingleCandidateCanBeSelectedAgainWithoutResolvingThePage() {
         val page = "https://example.com/watch".toHttpUrl()
         val candidate = "https://example.com/video.mp4".toHttpUrl()
