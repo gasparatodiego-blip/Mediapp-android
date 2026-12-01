@@ -1,9 +1,7 @@
 package it.mediapp.android
 
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -22,8 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,33 +41,21 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.media3.common.C
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Tracks
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -210,7 +194,8 @@ private fun LinkScreen(
     onToggleFavorite: (String, String?) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
-    var browserPage by remember { mutableStateOf<HttpUrl?>(null) }
+    var browserPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
+    var lastWebPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var browserError by remember(state.input) { mutableStateOf<LinkError?>(null) }
     LaunchedEffect(pendingPage) {
@@ -245,9 +230,11 @@ private fun LinkScreen(
         if (page != null) {
             WebSessionScreen(
                 pageUrl = page,
+                window = window,
                 onDismiss = { browserPage = null },
-                onCandidates = { candidates, title ->
+                onCandidates = { candidates, title, sourcePage ->
                     if (candidates.isNotEmpty()) {
+                        lastWebPage = sourcePage
                         model.acceptWebCandidates(candidates, title)
                         browserPage = null
                     }
@@ -290,7 +277,8 @@ private fun LinkScreen(
                         if (state.retryUrl != null) model.retryPlayback() else model.analyze()
                     }) {
                         Text(stringResource(
-                            if (state.retryUrl != null) R.string.retry_playback else R.string.analyze,
+                            if (state.retryUrl != null || state.error == LinkError.Playback) R.string.retry_playback
+                            else R.string.analyze,
                         ))
                     }
                 }
@@ -299,9 +287,12 @@ private fun LinkScreen(
                     OutlinedButton(enabled = pendingPage == null, onClick = {
                         focusManager.clearFocus()
                         browserError = null
-                        pendingPage = pageUrl
+                        pendingPage = lastWebPage ?: pageUrl
                     }) {
-                        Text(stringResource(R.string.open_web_session))
+                        Text(stringResource(
+                            if (state.error == LinkError.Playback) R.string.web_session_fallback
+                            else R.string.open_web_session,
+                        ))
                     }
                 }
                 state.title?.let { title -> Text(title, style = MaterialTheme.typography.titleLarge) }
@@ -362,163 +353,6 @@ private fun LinkScreen(
                     }
                     TextButton(onClick = model::cancel) { Text(stringResource(R.string.close_player)) }
                 }
-            }
-        }
-    }
-}
-
-@androidx.annotation.OptIn(UnstableApi::class)
-@Composable
-private fun VideoPlayer(
-    video: MediaResolution.Video,
-    client: OkHttpClient,
-    modifier: Modifier,
-    initialPositionMs: Long,
-    onPosition: (Long, Long) -> Unit,
-    onCompleted: () -> Unit,
-    onStarted: () -> Unit,
-    onError: (PlaybackException) -> Unit,
-) {
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val player = remember(video, client) {
-        ExoPlayer.Builder(context).setHandleAudioBecomingNoisy(true).build().apply {
-            setMediaSource(createMediaSource(video, client))
-            setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
-            if (initialPositionMs > 0) seekTo(initialPositionMs)
-        }
-    }
-    var started by remember(player) { mutableStateOf(false) }
-    var completed by remember(player) { mutableStateOf(false) }
-    fun savePosition() {
-        if (started && !completed && player.playbackState != Player.STATE_ENDED) {
-            onPosition(player.currentPosition, player.duration)
-        }
-    }
-    var qualityLevels by remember(player) { mutableStateOf(emptyList<Int>()) }
-    var isPlaying by remember(player) { mutableStateOf(false) }
-    var isBuffering by remember(player) { mutableStateOf(false) }
-    var slowBuffering by remember(player) { mutableStateOf(false) }
-    LaunchedEffect(player, isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
-        while (true) {
-            delay(2_000)
-            savePosition()
-        }
-    }
-    LaunchedEffect(player, isBuffering) {
-        slowBuffering = false
-        if (isBuffering) {
-            delay(8_000)
-            slowBuffering = true
-        }
-    }
-    DisposableEffect(player, lifecycle) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && (!started || completed)) {
-                    completed = false
-                    started = true
-                    onStarted()
-                }
-            }
-
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady) savePosition()
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && started) {
-                    completed = true
-                    onCompleted()
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                savePosition()
-                onError(error)
-            }
-
-            override fun onEvents(player: Player, events: Player.Events) {
-                isPlaying = player.isPlaying
-                isBuffering = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING
-            }
-
-            override fun onTracksChanged(tracks: Tracks) {
-                qualityLevels = tracks.groups.asSequence()
-                    .filter { it.type == C.TRACK_TYPE_VIDEO }
-                    .flatMap { group ->
-                        (0 until group.length).asSequence()
-                            .filter { group.isTrackSupported(it) }
-                            .map { group.getTrackFormat(it).height }
-                    }
-                    .filter { it > 0 }.distinct().sorted().toList()
-            }
-        }
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) {
-                savePosition()
-                player.pause()
-            }
-        }
-        lifecycle.addObserver(observer)
-        player.addListener(listener)
-        player.playWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        player.prepare()
-        onDispose {
-            lifecycle.removeObserver(observer)
-            player.removeListener(listener)
-            savePosition()
-            player.release()
-        }
-    }
-    AndroidView(
-        modifier = modifier,
-        factory = { viewContext ->
-            PlayerView(viewContext).apply {
-                layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-                if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    setEnableComposeSurfaceSyncWorkaround(true)
-                }
-                this.player = player
-                setShowSubtitleButton(true)
-                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                contentDescription = viewContext.getString(R.string.player_description)
-            }
-        },
-        update = { it.player = player },
-        onRelease = { it.player = null },
-    )
-    if (isBuffering && slowBuffering) Text(stringResource(R.string.slow_buffering))
-    if (qualityLevels.size > 1) QualityPicker(player, qualityLevels)
-}
-
-@androidx.annotation.OptIn(UnstableApi::class)
-@Composable
-private fun QualityPicker(player: Player, levels: List<Int>) {
-    var expanded by remember(player) { mutableStateOf(false) }
-    var maximum by remember(player) { mutableStateOf(Int.MAX_VALUE) }
-    val choose = { height: Int ->
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(Int.MAX_VALUE, height)
-            .build()
-        maximum = height
-        expanded = false
-    }
-    androidx.compose.foundation.layout.Box {
-        TextButton(onClick = { expanded = true }) {
-            Text(stringResource(
-                R.string.quality_picker,
-                if (maximum == Int.MAX_VALUE) stringResource(R.string.quality_auto)
-                else stringResource(R.string.quality_max, maximum),
-            ))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.quality_auto)) },
-                onClick = { choose(Int.MAX_VALUE) })
-            levels.forEach { height ->
-                DropdownMenuItem(text = { Text(stringResource(R.string.quality_max, height)) },
-                    onClick = { choose(height) })
             }
         }
     }

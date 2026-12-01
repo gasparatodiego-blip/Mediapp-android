@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.http.SslError
 import android.os.Message
+import android.view.View
+import android.view.Window
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -86,28 +88,36 @@ internal fun decodeWebSessionCandidates(raw: String?): List<HttpUrl> {
 @Composable
 internal fun WebSessionScreen(
     pageUrl: HttpUrl,
+    window: Window,
     onDismiss: () -> Unit,
-    onCandidates: (List<HttpUrl>, String?) -> Unit,
+    onCandidates: (List<HttpUrl>, String?, HttpUrl) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     key(pageUrl) {
         val state = remember { WebSessionState(pageUrl) }
         val latestCandidates by rememberUpdatedState(onCandidates)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        BackHandler(onBack = onDismiss)
+        val fullscreen = remember(window, pageUrl) { WebFullscreenHost(window) }
+        BackHandler { if (fullscreen.active) fullscreen.hide() else onDismiss() }
 
         DisposableEffect(lifecycle, state) {
             val observer = LifecycleEventObserver { _, event ->
                 if (!state.rendererGone) {
                     when (event) {
                         Lifecycle.Event.ON_RESUME -> state.view?.onResume()
-                        Lifecycle.Event.ON_PAUSE -> state.view?.onPause()
+                        Lifecycle.Event.ON_PAUSE -> {
+                            fullscreen.hide()
+                            state.view?.onPause()
+                        }
                         else -> Unit
                     }
                 }
             }
             lifecycle.addObserver(observer)
-            onDispose { lifecycle.removeObserver(observer) }
+            onDispose {
+                lifecycle.removeObserver(observer)
+                fullscreen.hide()
+            }
         }
 
         val activeScan = state.activeScan
@@ -144,7 +154,7 @@ internal fun WebSessionScreen(
             }
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Button(
-                    onClick = { state.scan { urls, title -> latestCandidates(urls, title) } },
+                    onClick = { state.scan { urls, title, sourcePage -> latestCandidates(urls, title, sourcePage) } },
                     enabled = state.ready && activeScan == null,
                 ) {
                     Text(stringResource(R.string.web_session_scan))
@@ -165,7 +175,7 @@ internal fun WebSessionScreen(
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     factory = { context ->
-                        createSessionView(context, pageUrl, state).also { view ->
+                        createSessionView(context, pageUrl, state, fullscreen).also { view ->
                             state.view = view
                             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
                             if (MediaUrlPolicy.allows(pageUrl)) {
@@ -234,10 +244,11 @@ private class WebSessionState(private val initialPage: HttpUrl) {
         loadFailed()
     }
 
-    fun scan(onCandidates: (List<HttpUrl>, String?) -> Unit) {
+    fun scan(onCandidates: (List<HttpUrl>, String?, HttpUrl) -> Unit) {
         val activeView = view ?: return
         val page = activeView.url ?: return
-        if (!ready || activeScan != null || !allowsWebSessionNavigation(initialPage, page)) return
+        val sourcePage = MediaUrlPolicy.parse(page) ?: return
+        if (!ready || activeScan != null || !MediaUrlPolicy.sameOrigin(initialPage, sourcePage)) return
         val scan = Any()
         activeScan = scan
         message = null
@@ -250,7 +261,7 @@ private class WebSessionState(private val initialPage: HttpUrl) {
                 message = R.string.web_session_no_candidates
             } else {
                 updateTitle(activeView.title)
-                onCandidates(candidates, title)
+                onCandidates(candidates, title, sourcePage)
             }
         }
     }
@@ -290,12 +301,21 @@ internal fun configureWebSessionSettings(view: WebView) {
 }
 
 internal class WebSessionChromeClient(
+    private val fullscreen: WebFullscreenHost? = null,
     private val onTitleReceived: (WebView, String?) -> Unit = { _, _ -> },
 ) : WebChromeClient() {
     override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message) =
         false
 
     override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+    override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+        fullscreen?.show(view, callback) ?: callback.onCustomViewHidden()
+    }
+
+    override fun onHideCustomView() {
+        fullscreen?.hide()
+    }
 
     override fun onReceivedTitle(view: WebView, title: String?) = onTitleReceived(view, title)
 }
@@ -304,9 +324,10 @@ private fun createSessionView(
     context: Context,
     pageUrl: HttpUrl,
     state: WebSessionState,
+    fullscreen: WebFullscreenHost,
 ): WebView = WebView(context).apply {
     configureWebSessionSettings(this)
-    webChromeClient = WebSessionChromeClient { view, title ->
+    webChromeClient = WebSessionChromeClient(fullscreen) { view, title ->
         val currentPage = view.url
         if (currentPage != null && allowsWebSessionNavigation(pageUrl, currentPage)) {
             state.updateTitle(title)
@@ -356,6 +377,7 @@ private fun createSessionView(
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) = handler.cancel()
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            fullscreen.hide()
             state.rendererExited()
             return true
         }

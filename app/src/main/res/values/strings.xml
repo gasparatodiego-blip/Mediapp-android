@@ -20,9 +20,14 @@
     <string name="error_playback">Riproduzione non riuscita. Verifica che il video sia disponibile e compatibile.</string>
     <string name="open_web_session">Apri pagina interattiva</string>
     <string name="retry_playback">Riprova riproduzione</string>
-    <string name="quality_picker">Qualità: %1$s</string>
+    <string name="player_quality">Qualità</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_subtitles">Sottotitoli</string>
+    <string name="track_disabled">Disattivati</string>
+    <string name="track_number">Traccia %1$d</string>
+    <string name="track_resolution">%1$dp</string>
+    <string name="track_bitrate">%1$d kb/s</string>
     <string name="quality_auto">Automatica</string>
-    <string name="quality_max">Fino a %1$dp</string>
     <string name="detected_embed">La pagina contiene un iframe. Puoi aprire la pagina interattiva per cercare un video compatibile.</string>
     <string name="slow_buffering">Il video impiega più tempo a caricarsi.</string>
     <string name="return_home">Torna alla Home</string>
