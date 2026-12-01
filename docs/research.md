@@ -111,3 +111,7 @@ Riferimenti. [Elemento HTML video](https://developer.mozilla.org/en-US/docs/Web/
 ### Media Hub Compose
 
 Il redesign riusa i dati locali e le integrazioni HTTPS già presenti in Mediapp. Le schede mostrano titoli e domini reali. I provider correnti non espongono copertine nel modello di ricerca e la UI usa simboli funzionali della navigazione. Le fixture di riproduzione restano quelle autorizzate indicate nel README. Le scelte per barra inferiore, accessibilità e salvataggio dello stato seguono la documentazione Android. [Navigation bar](https://developer.android.com/develop/ui/compose/components/navigation-bar) · [Accessibilità in Compose](https://developer.android.com/develop/ui/compose/accessibility) · [Stato salvato](https://developer.android.com/develop/ui/compose/state-saving)
+
+### Navigazione WebView e schede video
+
+L'azione Apri sito accede all'indirizzo HTTPS inserito. La navigazione principale resta nella stessa origine e la WebView conserva i propri controlli TLS. La ricerca nel DOM si avvia con un comando esplicito, anche se la sonda iniziale riceve un diniego e l'app apre la pagina web. Un candidato resta soggetto alla verifica nativa. Il ripristino di WebView ricostruisce pagina e cronologia durante il passaggio a Media3. Il sito può dover ricostruire il proprio stato JavaScript. [Riferimento WebView](https://developer.android.com/reference/android/webkit/WebView)

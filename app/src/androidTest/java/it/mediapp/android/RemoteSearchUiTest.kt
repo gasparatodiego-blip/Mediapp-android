@@ -58,6 +58,7 @@ class RemoteSearchUiTest {
             )
         }
 
+        compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText("Cerca")).performClick()
         val content = compose.onNodeWithTag("mediapp_screen_content")
         content.performScrollToNode(hasText("Tempo di attesa scaduto"))
         compose.onNodeWithText("Tempo di attesa scaduto").assertIsDisplayed()

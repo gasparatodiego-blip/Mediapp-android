@@ -91,6 +91,7 @@ internal fun HomeScreen(
     onSearch: (String) -> Unit,
     onToggleSaved: (String, String?) -> Unit,
     onCancelSearch: () -> Unit = {},
+    onBrowseLink: (String) -> Unit = onOpenLink,
     onSetSourceEnabled: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
@@ -251,7 +252,10 @@ internal fun HomeScreen(
                             submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
                         )
                         HomeTab.Sources -> {
-                            item { LinkEntryCard(linkInput, { linkInput = it }, openInput, pasteLink) }
+                            item { LinkEntryCard(linkInput, { linkInput = it }, openInput, pasteLink) {
+                                focus.clearFocus()
+                                onBrowseLink(linkInput.trim())
+                            } }
                             item { SectionTitle(R.string.hub_configured) }
                             item {
                                 OutlinedTextField(
@@ -416,7 +420,13 @@ internal fun HomeScreen(
 }
 
 @Composable
-private fun LinkEntryCard(input: String, onInputChange: (String) -> Unit, onOpen: () -> Unit, onPaste: () -> Unit) {
+private fun LinkEntryCard(
+    input: String,
+    onInputChange: (String) -> Unit,
+    onOpen: () -> Unit,
+    onPaste: () -> Unit,
+    onBrowse: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
             .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surface)))
@@ -438,6 +448,9 @@ private fun LinkEntryCard(input: String, onInputChange: (String) -> Unit, onOpen
         TextButton(onClick = onPaste) { Text(stringResource(R.string.hub_paste)) }
         Button(onClick = onOpen, enabled = input.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
             Text(stringResource(R.string.analyze))
+        }
+        OutlinedButton(onClick = onBrowse, enabled = input.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.web_session_open_site))
         }
     }
 }
@@ -562,7 +575,7 @@ private fun scanStatus(resolution: MediaResolution): String = when (resolution) 
     is MediaResolution.Page -> stringResource(
         if (resolution.hasEmbeddedContent) R.string.home_scan_embedded_found else R.string.home_scan_page_found,
     )
-    MediaResolution.AccessDenied -> stringResource(R.string.home_scan_access_denied)
+    MediaResolution.PageProbeDenied, MediaResolution.AccessDenied -> stringResource(R.string.home_scan_access_denied)
     MediaResolution.Unsupported -> stringResource(R.string.home_scan_unsupported)
     MediaResolution.IncompatibleFormat -> stringResource(R.string.error_incompatible_format)
     MediaResolution.NetworkError -> stringResource(R.string.home_scan_network_error)
