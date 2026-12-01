@@ -46,7 +46,6 @@
     <string name="home_no_resume">Nessun video da riprendere.</string>
     <string name="home_resume_position">Riprendi da %1$d:%2$02d</string>
     <string name="home_tab_search">Cerca</string>
-    <string name="hub_featured">In evidenza</string>
     <string name="hub_welcome">Il tuo spazio video</string>
     <string name="hub_welcome_body">Cerca nelle sorgenti configurate, apri un link o ritrova i video che hai salvato.</string>
     <string name="hub_paste">Incolla link</string>

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -31,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -64,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private enum class HomeTab(val label: Int, val icon: Int) {
     Start(R.string.home_tab_start, R.drawable.nav_start),
@@ -127,6 +128,10 @@ internal fun HomeScreen(
     val submitSearch = {
         focus.clearFocus()
         onSearch(remoteQuery.trim())
+    }
+    val searchFromHome = {
+        changeTab(HomeTab.Search)
+        if (canSubmitFromHome) submitSearch()
     }
     val addSource = {
         sourceAdded = onAddSource(sourceInput.trim())
@@ -200,17 +205,17 @@ internal fun HomeScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     shape = RoundedCornerShape(18.dp),
-                                    leadingIcon = { Icon(painterResource(R.drawable.nav_search), contentDescription = null) },
+                                    trailingIcon = {
+                                        IconButton(onClick = searchFromHome) {
+                                            Icon(
+                                                painterResource(R.drawable.nav_search),
+                                                contentDescription = stringResource(R.string.home_tab_search),
+                                            )
+                                        }
+                                    },
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = {
-                                        changeTab(HomeTab.Search)
-                                        if (canSubmitFromHome) submitSearch()
-                                    }),
+                                    keyboardActions = KeyboardActions(onSearch = { searchFromHome() }),
                                 )
-                                Button(onClick = {
-                                    changeTab(HomeTab.Search)
-                                    if (canSubmitFromHome) submitSearch()
-                                }) { Text(stringResource(R.string.home_tab_search)) }
                             }
                             item {
                                 FeaturedMediaCard(content.featured, onOpenLink, { changeTab(HomeTab.Search) },
@@ -598,8 +603,6 @@ private fun HomeEmpty(message: Int) {
     }
 }
 
-private fun displayHost(url: String): String = url.toHttpUrlOrNull()?.host.orEmpty()
-
 @Composable
 private fun SectionTitle(label: Int) {
     Text(stringResource(label), style = MaterialTheme.typography.titleLarge,
@@ -627,34 +630,73 @@ private fun HubActions(onSearch: () -> Unit, onPaste: () -> Unit, onSources: () 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeaturedMediaCard(
+internal fun FeaturedMediaCard(
     entry: LibraryEntry?,
     onOpen: (String) -> Unit,
     onSearch: () -> Unit,
     onPaste: () -> Unit,
     onSources: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
-            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer,
-                MaterialTheme.colorScheme.surfaceVariant)))
-            .padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
-        Icon(painterResource(R.drawable.nav_library), contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary)
-        if (entry == null) {
-            SectionTitle(R.string.hub_welcome)
-            Text(stringResource(R.string.hub_welcome_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HubActions(onSearch, onPaste, onSources)
-        } else {
-            SectionTitle(R.string.hub_featured)
-            Text(entry.title ?: displayHost(entry.url), style = MaterialTheme.typography.displaySmall,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text(displayHost(entry.url), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = { onOpen(entry.url) }) {
-                Text(stringResource(if (entry.positionMs > 0) R.string.home_resume else R.string.home_scan_play))
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (entry == null) {
+                SectionTitle(R.string.hub_welcome)
+                Text(
+                    stringResource(R.string.hub_welcome_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HubActions(onSearch, onPaste, onSources)
+            } else {
+                val label = featuredMediaLabel(entry)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.nav_library),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            label.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = if (label.subtitle == null) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        label.subtitle?.let { host ->
+                            Text(
+                                host,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onOpen(entry.url) }) {
+                        Text(stringResource(if (entry.positionMs > 0) R.string.home_resume else R.string.home_scan_play))
+                    }
+                    TextButton(onClick = onPaste) { Text(stringResource(R.string.hub_paste)) }
+                }
             }
         }
     }
