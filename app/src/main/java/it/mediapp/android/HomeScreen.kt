@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,27 +42,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.DateFormat
+import java.util.Date
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private enum class HomeTab(val label: Int, val icon: Int) {
     Start(R.string.home_tab_start, R.drawable.nav_start),
+    Search(R.string.home_tab_search, R.drawable.nav_search),
     Library(R.string.home_tab_library, R.drawable.nav_library),
     Favorites(R.string.home_tab_favorites, R.drawable.nav_favorites),
     History(R.string.home_tab_history, R.drawable.nav_history),
@@ -82,15 +91,17 @@ internal fun HomeScreen(
     onSearch: (String) -> Unit,
     onToggleSaved: (String, String?) -> Unit,
     onCancelSearch: () -> Unit = {},
+    onSetSourceEnabled: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
-    var linkInput by remember { mutableStateOf("") }
-    var search by remember { mutableStateOf("") }
+    var linkInput by rememberSaveable { mutableStateOf("") }
+    var pendingSourceRemoval by rememberSaveable { mutableStateOf<String?>(null) }
     var remoteQuery by rememberSaveable { mutableStateOf(searchState.query) }
-    var sourceInput by remember { mutableStateOf("") }
+    var sourceInput by rememberSaveable { mutableStateOf("") }
     var sourceError by remember { mutableStateOf(false) }
     var sourceAdded by remember { mutableStateOf(false) }
-    val listState = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }
+    val destinationState = rememberSaveableStateHolder()
+    val clipboard = LocalClipboard.current.nativeClipboard
     val focus = LocalFocusManager.current
     val changeTab: (HomeTab) -> Unit = {
         focus.clearFocus()
@@ -98,23 +109,15 @@ internal fun HomeScreen(
     }
     BackHandler(enabled = tab != HomeTab.Start) { changeTab(HomeTab.Start) }
     val resultsByUrl = remember(scanResults) { scanResults.associateBy { it.source.url } }
-    val savedEntries = remember(library) { library.filter(LibraryEntry::saved) }
-    val resumeEntries = remember(library) { library.filter { it.positionMs > 0 } }
-    val visibleEntries = remember(library, savedEntries, tab, search) {
-        val selection = when (tab) {
-            HomeTab.Start -> library.take(3)
-            HomeTab.Favorites -> library.filter(LibraryEntry::favorite)
-            HomeTab.Library -> savedEntries.sortedBy { it.title.orEmpty().ifBlank { displayHost(it.url) }.lowercase() }
-            HomeTab.History -> library.filter(LibraryEntry::watched)
-            HomeTab.Sources -> emptyList()
+    val hasEnabledSources = sources.any(SavedSource::enabled)
+    val canSubmitFromHome = hasEnabledSources && remoteQuery.trim().length in 1..MAX_SEARCH_QUERY_LENGTH
+    val content = remember(library) { mediaHubContent(library) }
+    val pasteLink = {
+        val clip = clipboard.primaryClip
+        if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0).text?.toString()?.trim()?.takeIf(String::isNotEmpty)?.let { linkInput = it }
         }
-        if (tab == HomeTab.Start || search.isBlank()) selection else {
-            val query = search.trim()
-            selection.filter {
-                it.title.orEmpty().contains(query, ignoreCase = true) ||
-                    it.url.substringBefore('?').contains(query, ignoreCase = true)
-            }
-        }
+        changeTab(HomeTab.Sources)
     }
     val openInput = {
         focus.clearFocus()
@@ -140,168 +143,243 @@ internal fun HomeScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(Modifier.safeDrawingPadding().imePadding()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag("mediapp_screen_content"),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                if (tab != HomeTab.Start) {
-                    item {
-                        Text(
-                            stringResource(if (tab == HomeTab.Sources) R.string.home_sources_title else tab.label),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
+            destinationState.SaveableStateProvider(tab.name) {
+                var search by rememberSaveable { mutableStateOf("") }
+                var sortByTitle by rememberSaveable { mutableStateOf(false) }
+                val visibleEntries = remember(content, tab, search, sortByTitle) {
+                    val entries = when (tab) {
+                        HomeTab.Library -> content.saved
+                        HomeTab.Favorites -> content.favorites
+                        HomeTab.History -> content.recent
+                        else -> emptyList()
+                    }.filter { entry ->
+                        entry.title.orEmpty().contains(search.trim(), ignoreCase = true) ||
+                            entry.url.substringBefore('?').contains(search.trim(), ignoreCase = true)
                     }
+                    if (sortByTitle) entries.sortedBy { it.title.orEmpty().ifBlank { displayHost(it.url) }.lowercase() }
+                    else entries
                 }
-                when (tab) {
-                    HomeTab.Start -> {
-                        item { LinkEntryCard(linkInput, { linkInput = it }, openInput) }
-                        remoteSearchItems(
-                            remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
+                val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("mediapp_screen_content"),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (tab != HomeTab.Start) {
+                        item {
+                            Text(
+                                stringResource(if (tab == HomeTab.Sources) R.string.home_sources_title else tab.label),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+                    }
+                    when (tab) {
+                        HomeTab.Start -> {
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(R.string.app_name),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f).semantics { heading() },
+                                    )
+                                    TextButton(onClick = { changeTab(HomeTab.Sources) }) {
+                                        Text(stringResource(R.string.home_tab_sources))
+                                    }
+                                }
+                            }
+                            item {
+                                OutlinedTextField(
+                                    value = remoteQuery,
+                                    onValueChange = { remoteQuery = it },
+                                    label = { Text(stringResource(R.string.search_query)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(18.dp),
+                                    leadingIcon = { Icon(painterResource(R.drawable.nav_search), contentDescription = null) },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = {
+                                        changeTab(HomeTab.Search)
+                                        if (canSubmitFromHome) submitSearch()
+                                    }),
+                                )
+                                Button(onClick = {
+                                    changeTab(HomeTab.Search)
+                                    if (canSubmitFromHome) submitSearch()
+                                }) { Text(stringResource(R.string.home_tab_search)) }
+                            }
+                            item {
+                                FeaturedMediaCard(content.featured, onOpenLink, { changeTab(HomeTab.Search) },
+                                    pasteLink, { changeTab(HomeTab.Sources) })
+                            }
+                            item {
+                                HomeShelf(R.string.home_continue, R.string.home_no_resume, content.resume.take(4),
+                                    { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                            }
+                            item {
+                                HomeShelf(R.string.home_your_library, R.string.home_no_library, content.saved.take(4),
+                                    { changeTab(HomeTab.Library) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                            }
+                            item {
+                                HomeShelf(R.string.home_tab_favorites, R.string.home_no_favorites, content.favorites.take(4),
+                                    { changeTab(HomeTab.Favorites) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                            }
+                            item {
+                                HomeShelf(R.string.hub_recent, R.string.home_no_history, content.recent.take(4),
+                                    { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                            }
+                            item {
+                                SectionTitle(R.string.hub_explore)
+                                if (sources.isEmpty()) HomeEmpty(R.string.home_no_sources)
+                                sources.filter(SavedSource::enabled).take(3).forEach { source ->
+                                    TextButton(onClick = { onOpenLink(source.url) }) { Text(displayHost(source.url)) }
+                                }
+                                TextButton(onClick = { changeTab(HomeTab.Sources) }) {
+                                    Text(stringResource(R.string.home_sources_title))
+                                }
+                            }
+                            item {
+                                SectionTitle(R.string.hub_quick)
+                                HubActions({ changeTab(HomeTab.Search) }, pasteLink, { changeTab(HomeTab.Sources) })
+                            }
+                        }
+                        HomeTab.Search -> remoteSearchItems(
+                            remoteQuery, { remoteQuery = it }, searchState, hasEnabledSources,
                             submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
                         )
-                        item {
-                            OutlinedButton(
-                                onClick = { changeTab(HomeTab.Sources) },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                            ) { Text(stringResource(R.string.home_sources_title)) }
+                        HomeTab.Sources -> {
+                            item { LinkEntryCard(linkInput, { linkInput = it }, openInput, pasteLink) }
+                            item { SectionTitle(R.string.hub_configured) }
+                            item {
+                                OutlinedTextField(
+                                    value = sourceInput,
+                                    onValueChange = {
+                                        sourceInput = it
+                                        sourceError = false
+                                        sourceAdded = false
+                                    },
+                                    label = { Text(stringResource(R.string.home_source_url)) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    isError = sourceError,
+                                    supportingText = if (sourceError) {
+                                        { Text(stringResource(R.string.home_source_invalid)) }
+                                    } else {
+                                        null
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { addSource() }),
+                                )
+                            }
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(onClick = addSource, modifier = Modifier.fillMaxWidth()) {
+                                        Text(stringResource(R.string.home_add_source))
+                                    }
+                                    if (sourceAdded) {
+                                        Text(stringResource(R.string.home_source_added), color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                            item {
+                                OutlinedButton(
+                                    onClick = {
+                                        focus.clearFocus()
+                                        onScan()
+                                    },
+                                    enabled = hasEnabledSources && !scanning,
+                                ) {
+                                    Text(stringResource(R.string.home_scan_sources))
+                                }
+                            }
+                            if (scanning) {
+                                item {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(stringResource(R.string.home_scan_running))
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+
                         }
-                        item {
-                            HomeShelf(R.string.home_continue, R.string.home_no_resume, resumeEntries.take(3),
-                                { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite, onToggleSaved)
-                        }
-                        item {
-                            HomeShelf(R.string.home_your_library, R.string.home_no_library, savedEntries.take(3),
-                                { changeTab(HomeTab.Library) }, onOpenLink, onToggleFavorite, onToggleSaved)
-                        }
-                        item {
-                            HomeShelf(R.string.home_tab_favorites, R.string.home_no_favorites,
-                                library.filter(LibraryEntry::favorite).take(3),
-                                { changeTab(HomeTab.Favorites) }, onOpenLink, onToggleFavorite, onToggleSaved)
-                        }
-                    }
-                    HomeTab.Sources -> {
-                        item {
+                        else -> item {
                             OutlinedTextField(
-                                value = sourceInput,
-                                onValueChange = {
-                                    sourceInput = it
-                                    sourceError = false
-                                    sourceAdded = false
-                                },
-                                label = { Text(stringResource(R.string.home_source_url)) },
+                                value = search,
+                                onValueChange = { search = it },
+                                label = { Text(stringResource(R.string.home_search)) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                isError = sourceError,
-                                supportingText = if (sourceError) {
-                                    { Text(stringResource(R.string.home_source_invalid)) }
-                                } else {
-                                    null
+                            )
+                            TextButton(onClick = { sortByTitle = !sortByTitle }) {
+                                Text(stringResource(if (sortByTitle) R.string.hub_sort_recent else R.string.hub_sort_title))
+                            }
+                            if (tab == HomeTab.Library) {
+                                TextButton(onClick = { changeTab(HomeTab.History) }) {
+                                    Text(stringResource(R.string.home_tab_history))
+                                }
+                            }
+                        }
+                    }
+
+                    if (tab == HomeTab.Sources) {
+                        if (sources.isEmpty()) item { HomeEmpty(R.string.home_no_sources) }
+                        items(sources, key = SavedSource::url) { source ->
+                            val result = resultsByUrl[source.url]
+                            val resolution = result?.resolution
+                            val resultAction = when (resolution) {
+                                is MediaResolution.Video -> R.string.home_scan_play
+                                is MediaResolution.Candidates -> R.string.home_scan_candidates
+                                is MediaResolution.Page -> R.string.home_scan_page
+                                else -> null
+                            }
+                            SavedLinkCard(
+                                title = displayHost(source.url),
+                                host = source.url.removePrefix("https://"),
+                                status = stringResource(
+                                    if (source.enabled) R.string.hub_source_enabled else R.string.hub_source_disabled,
+                                ),
+                                openLabel = resultAction ?: R.string.home_open_saved,
+                                onOpen = {
+                                    if (result != null && resultAction != null) {
+                                        onOpenScanResult(result)
+                                    } else {
+                                        onOpenLink(source.url)
+                                    }
                                 },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { addSource() }),
+                                action = R.string.home_remove_source,
+                                onAction = { pendingSourceRemoval = source.url },
+                                extraAction = {
+                                    if (resolution != null) {
+                                        Text(scanStatus(resolution), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = { onSetSourceEnabled(source.url, !source.enabled) }) {
+                                        Text(stringResource(if (source.enabled) R.string.hub_disable else R.string.hub_enable))
+                                    }
+                                },
                             )
                         }
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Button(
-                                    onClick = {
-                                        focus.clearFocus()
-                                        onOpenLink(sourceInput.trim())
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = sourceInput.isNotBlank(),
-                                ) { Text(stringResource(R.string.analyze)) }
-                                OutlinedButton(onClick = addSource, modifier = Modifier.fillMaxWidth()) {
-                                    Text(stringResource(R.string.home_add_source))
-                                }
-                                if (sourceAdded) {
-                                    Text(stringResource(R.string.home_source_added), color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                        item {
-                            OutlinedButton(
-                                onClick = {
-                                    focus.clearFocus()
-                                    onScan()
-                                },
-                                enabled = sources.isNotEmpty() && !scanning,
-                            ) {
-                                Text(stringResource(R.string.home_scan_sources))
-                            }
-                        }
-                        if (scanning) {
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(stringResource(R.string.home_scan_running))
-                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                }
-                            }
-                        }
-                        remoteSearchItems(
-                            remoteQuery, { remoteQuery = it }, searchState, sources.isNotEmpty(),
-                            submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
-                        )
-                        item {
+                            SectionTitle(R.string.hub_providers)
                             SearchSourceSuggestions(sources) { url ->
                                 focus.clearFocus()
                                 onAddSource(url)
                             }
                         }
-                    }
-                    else -> item {
-                        OutlinedTextField(
-                            value = search,
-                            onValueChange = { search = it },
-                            label = { Text(stringResource(R.string.home_search)) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                        )
-                    }
-                }
-
-                if (tab == HomeTab.Sources) {
-                    if (sources.isEmpty()) item { HomeEmpty(R.string.home_no_sources) }
-                    items(sources, key = SavedSource::url) { source ->
-                        val result = resultsByUrl[source.url]
-                        val resolution = result?.resolution
-                        val resultAction = when (resolution) {
-                            is MediaResolution.Video -> R.string.home_scan_play
-                            is MediaResolution.Candidates -> R.string.home_scan_candidates
-                            is MediaResolution.Page -> R.string.home_scan_page
-                            else -> null
+                    } else if (tab != HomeTab.Start && tab != HomeTab.Search) {
+                        if (visibleEntries.isEmpty()) {
+                            val message = if (search.isNotBlank()) R.string.home_no_results else when (tab) {
+                                HomeTab.Favorites -> R.string.home_no_favorites
+                                HomeTab.History -> R.string.home_no_history
+                                else -> R.string.home_no_library
+                            }
+                            item { HomeEmpty(message) }
                         }
-                        SavedLinkCard(
-                            title = displayHost(source.url),
-                            host = source.url.removePrefix("https://"),
-                            status = resolution?.let { scanStatus(it) },
-                            openLabel = resultAction ?: R.string.home_open_saved,
-                            onOpen = {
-                                if (result != null && resultAction != null) {
-                                    onOpenScanResult(result)
-                                } else {
-                                    onOpenLink(source.url)
-                                }
-                            },
-                            action = R.string.home_remove_source,
-                            onAction = { onRemoveSource(source.url) },
-                        )
-                    }
-                } else if (tab != HomeTab.Start) {
-                    if (visibleEntries.isEmpty()) {
-                        val message = if (search.isNotBlank()) R.string.home_no_results else when (tab) {
-                            HomeTab.Favorites -> R.string.home_no_favorites
-                            HomeTab.History -> R.string.home_no_history
-                            else -> R.string.home_no_library
+                        items(visibleEntries, key = LibraryEntry::url) { entry ->
+                            LibraryCard(entry, onOpenLink, onToggleFavorite, onToggleSaved)
                         }
-                        item { HomeEmpty(message) }
-                    }
-                    items(visibleEntries, key = LibraryEntry::url) { entry ->
-                        LibraryCard(entry, onOpenLink, onToggleFavorite, onToggleSaved)
                     }
                 }
             }
@@ -309,9 +387,9 @@ internal fun HomeScreen(
                 modifier = Modifier.testTag("mediapp_bottom_navigation"),
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
-                HomeTab.entries.forEach { page ->
+                HomeTab.entries.filterNot { it == HomeTab.History }.forEach { page ->
                     NavigationBarItem(
-                        selected = tab == page,
+                        selected = tab == page || tab == HomeTab.History && page == HomeTab.Library,
                         onClick = { changeTab(page) },
                         icon = { Icon(painterResource(page.icon), contentDescription = null) },
                         label = {
@@ -328,20 +406,23 @@ internal fun HomeScreen(
             }
         }
     }
+    pendingSourceRemoval?.let { url ->
+        ConfirmRemoval(displayHost(url), { pendingSourceRemoval = null }) {
+            onRemoveSource(url)
+            pendingSourceRemoval = null
+        }
+    }
+
 }
 
 @Composable
-private fun LinkEntryCard(input: String, onInputChange: (String) -> Unit, onOpen: () -> Unit) {
+private fun LinkEntryCard(input: String, onInputChange: (String) -> Unit, onOpen: () -> Unit, onPaste: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF3C2466), Color(0xFF211633))))
+            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surface)))
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(R.drawable.nav_start), contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary)
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Text(stringResource(R.string.home_link_prompt), style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface)
         OutlinedTextField(
@@ -354,7 +435,8 @@ private fun LinkEntryCard(input: String, onInputChange: (String) -> Unit, onOpen
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onOpen() }),
         )
-        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+        TextButton(onClick = onPaste) { Text(stringResource(R.string.hub_paste)) }
+        Button(onClick = onOpen, enabled = input.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
             Text(stringResource(R.string.analyze))
         }
     }
@@ -373,7 +455,7 @@ private fun HomeShelf(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(title), style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).semantics { heading() })
             TextButton(onClick = onBrowse) { Text(stringResource(R.string.home_see_all)) }
         }
         if (entries.isEmpty()) {
@@ -398,22 +480,42 @@ private fun LibraryCard(
     val host = displayHost(entry.url)
     val title = entry.title.orEmpty().ifBlank { host }
     val positionSeconds = entry.positionMs / 1_000
+    var confirm by rememberSaveable { mutableStateOf<Int?>(null) }
     SavedLinkCard(
         title = title,
         host = if (title == host) entry.url.removePrefix("https://") else host,
         onOpen = { onOpen(entry.url) },
         action = if (entry.favorite) R.string.home_unfavorite else R.string.home_favorite,
-        onAction = { onFavorite(entry.url, entry.title) },
+        onAction = { if (entry.favorite) confirm = R.string.home_unfavorite else onFavorite(entry.url, entry.title) },
         openLabel = if (entry.positionMs > 0) R.string.home_resume else R.string.home_open_saved,
         status = if (entry.positionMs > 0) {
             stringResource(R.string.home_resume_position, positionSeconds / 60, positionSeconds % 60)
         } else null,
         extraAction = {
-            TextButton(onClick = { onToggleSaved(entry.url, entry.title) }) {
+            if (entry.durationMs > entry.positionMs && entry.positionMs > 0) {
+                val progress = entry.positionMs.toFloat() / entry.durationMs
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            }
+            if (entry.lastViewedAtMs > 0) {
+                val date = remember(entry.lastViewedAtMs) {
+                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.lastViewedAtMs))
+                }
+                Text(stringResource(R.string.hub_last_viewed, date),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { if (entry.saved) confirm = R.string.home_unsave else onToggleSaved(entry.url, entry.title) }) {
                 Text(stringResource(if (entry.saved) R.string.home_unsave else R.string.home_save))
             }
         },
     )
+    confirm?.let { action ->
+        ConfirmRemoval(title, { confirm = null }) {
+            if (action == R.string.home_unsave) onToggleSaved(entry.url, entry.title)
+            else onFavorite(entry.url, entry.title)
+            confirm = null
+        }
+    }
+
 }
 
 @Composable
@@ -484,3 +586,63 @@ private fun HomeEmpty(message: Int) {
 }
 
 private fun displayHost(url: String): String = url.toHttpUrlOrNull()?.host.orEmpty()
+
+@Composable
+private fun SectionTitle(label: Int) {
+    Text(stringResource(label), style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.semantics { heading() })
+}
+
+@Composable
+private fun ConfirmRemoval(title: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.hub_confirm)) },
+        text = { Text(title) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.home_remove_source)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HubActions(onSearch: () -> Unit, onPaste: () -> Unit, onSources: () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onSearch) { Text(stringResource(R.string.home_tab_search)) }
+        OutlinedButton(onClick = onPaste) { Text(stringResource(R.string.hub_paste)) }
+        OutlinedButton(onClick = onSources) { Text(stringResource(R.string.home_add_source)) }
+    }
+}
+
+@Composable
+private fun FeaturedMediaCard(
+    entry: LibraryEntry?,
+    onOpen: (String) -> Unit,
+    onSearch: () -> Unit,
+    onPaste: () -> Unit,
+    onSources: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.surfaceVariant)))
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(painterResource(R.drawable.nav_library), contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary)
+        if (entry == null) {
+            SectionTitle(R.string.hub_welcome)
+            Text(stringResource(R.string.hub_welcome_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HubActions(onSearch, onPaste, onSources)
+        } else {
+            SectionTitle(R.string.hub_featured)
+            Text(entry.title ?: displayHost(entry.url), style = MaterialTheme.typography.displaySmall,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(displayHost(entry.url), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = { onOpen(entry.url) }) {
+                Text(stringResource(if (entry.positionMs > 0) R.string.home_resume else R.string.home_scan_play))
+            }
+        }
+    }
+}

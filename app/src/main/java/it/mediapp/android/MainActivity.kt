@@ -27,7 +27,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -115,17 +113,7 @@ internal fun MediappScreen(
 ) {
     val library = requireNotNull(model.library)
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(0xFFCAB3FF),
-            onPrimary = Color(0xFF28124B),
-            primaryContainer = Color(0xFF49306F),
-            onPrimaryContainer = Color(0xFFF0E6FF),
-            background = Color(0xFF100D17),
-            surface = Color(0xFF1C1728),
-            onSurface = Color(0xFFF3EDF9),
-            surfaceVariant = Color(0xFF2C233C),
-            onSurfaceVariant = Color(0xFFCBC0D9),
-        ),
+        colorScheme = MediaHubColors,
     ) {
         key(shareRevision) {
             val state by model.state.collectAsStateWithLifecycle()
@@ -136,7 +124,7 @@ internal fun MediappScreen(
             var scanResults by remember(sources) { mutableStateOf(emptyList<SourceScanResult>()) }
             LaunchedEffect(scanRequested, sources) {
                 if (scanRequested) {
-                    scanResults = sourceScanner.scan(sources)
+                    scanResults = sourceScanner.scan(sources.filter(SavedSource::enabled))
                     scanRequested = false
                 }
             }
@@ -166,7 +154,7 @@ internal fun MediappScreen(
                         scanResults = scanResults,
                         scanning = scanRequested,
                         searchState = searchState,
-                        onSearch = { query -> searchModel.search(query, sources) },
+                        onSearch = { query -> searchModel.search(query, sources.filter(SavedSource::enabled)) },
                         onCancelSearch = searchModel::cancelSearch,
                         onScan = { scanRequested = true },
                         onOpenScanResult = { openLink(it.source.url) },
@@ -180,6 +168,11 @@ internal fun MediappScreen(
                                     searchModel.resetResults()
                                 }
                             }
+                        },
+                        onSetSourceEnabled = { url, enabled ->
+                            scanRequested = false
+                            library.setSourceEnabled(url, enabled)
+                            searchModel.resetResults()
                         },
                         onRemoveSource = { url ->
                             scanRequested = false

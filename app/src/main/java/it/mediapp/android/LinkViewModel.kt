@@ -176,7 +176,7 @@ internal class LinkViewModel(
         val position = positionMs.takeIf { it >= 5_000 && it < durationMs - 5_000 } ?: 0L
         val key = PlaybackBookmarkKey(source, video.format)
         if (library != null && MediappLibrary.storableUrl(playback.input) != null) {
-            library.updateResume(playback.input, key.storageKey(), position)
+            library.updateResume(playback.input, key.storageKey(), position, durationMs)
             return
         }
         resumePositions.remove(key)
