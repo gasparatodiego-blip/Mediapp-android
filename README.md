@@ -30,3 +30,7 @@ L’APK `Mediapp-0.1.0-8519c24-debug.apk` include Home, libreria, correzione MDN
 ## Candidato MVP Samsung, 2 dicembre 2026
 
 Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**. Android 8.0 o successivo. Apri il file da **Archivio → Download**. Build, lint, 63 test JVM, firma e allineamento verificati. Il collaudo su Samsung resta da eseguire.
+
+## Candidato con rilevamento video Open Graph
+
+`Mediapp-0.1.0-8d144f0-samsung-mvp-debug.apk` estende il rilevamento HTML e WebView. Verificati lint, 64 test JVM, build, firma e allineamento. Collaudo Samsung da eseguire.
