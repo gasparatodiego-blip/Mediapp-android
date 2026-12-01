@@ -22,7 +22,7 @@ import okhttp3.Response
 import org.jsoup.Jsoup
 
 internal fun publicSearchProviders(client: OkHttpClient): List<SearchProvider> =
-    listOf(CommonsSearchProvider(client), ArchiveSearchProvider(client))
+    listOf(VideoJsonFeedProvider(client), CommonsSearchProvider(client), ArchiveSearchProvider(client))
 
 private val commonsOrigin = "https://commons.wikimedia.org/".toHttpUrl()
 private val archiveOrigin = "https://archive.org/".toHttpUrl()
@@ -32,6 +32,70 @@ private val searchJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 private val commonsFreeLicense = Regex("CC (?:BY(?:-SA)? [1-4]\\.[05]|Zero)|CC0(?: 1\\.0)?|Public domain", RegexOption.IGNORE_CASE)
 private val archiveFreeLicensePath = Regex("/(?:licenses/(?:by|by-sa)/[1-4]\\.[05]|publicdomain/(?:zero|mark)/1\\.0|licenses/publicdomain)/?")
 private val archiveIdentifier = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+
+private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogProvider {
+    override fun supports(source: HttpUrl): Boolean =
+        MediaUrlPolicy.allows(source) && source.encodedPath.endsWith(".json", ignoreCase = true)
+
+    override fun supportsCatalog(source: HttpUrl): Boolean = supports(source)
+
+    override suspend fun browse(source: HttpUrl): List<SearchResult> = readFeed(source)
+
+    override suspend fun search(source: HttpUrl, query: String): List<SearchResult> =
+        readFeed(source).filter { result ->
+            result.title.contains(query, ignoreCase = true) ||
+                result.episodes.any { it.title.contains(query, ignoreCase = true) }
+        }
+
+    private suspend fun readFeed(source: HttpUrl): List<SearchResult> {
+        val feed = client.getSearchJson(source)
+        if (feed.stringValue("version") !in VIDEO_FEED_VERSIONS) throw SearchIncompatibleException()
+        val items = feed.arrayValue("items") ?: throw SearchIncompatibleException()
+        val results = linkedMapOf<HttpUrl, SearchResult>()
+        val episodesBySeries = mutableMapOf<HttpUrl, MutableList<CatalogEpisode>>()
+        items.take(MAX_FEED_ITEMS).forEach { element ->
+            val item = element.asObject() ?: return@forEach
+            val title = sanitizeWebPageTitle(item.stringValue("title")) ?: return@forEach
+            val video = item.arrayValue("attachments")?.firstNotNullOfOrNull { attachment ->
+                val metadata = attachment.asObject() ?: return@firstNotNullOfOrNull null
+                if (metadata.stringValue("mime_type") !in VIDEO_FEED_MIME_TYPES) return@firstNotNullOfOrNull null
+                metadata.stringValue("url")?.let(MediaUrlPolicy::parse)
+            } ?: return@forEach
+            val extension = item.objectValue("_mediapp")
+            if (extension?.has("series") == true) {
+                val series = extension.objectValue("series") ?: return@forEach
+                val seriesTitle = sanitizeWebPageTitle(series.stringValue("title")) ?: return@forEach
+                val seriesPage = series.stringValue("url")?.let(MediaUrlPolicy::parse) ?: return@forEach
+                val season = series["season"]?.asJsonInteger()?.takeIf { it > 0 } ?: return@forEach
+                val episode = series["episode"]?.asJsonInteger()?.takeIf { it > 0 } ?: return@forEach
+                if (results[seriesPage]?.directVideo == true) return@forEach
+                results.putIfAbsent(seriesPage, series.toFeedResult(seriesTitle, seriesPage))
+                episodesBySeries.getOrPut(seriesPage) { mutableListOf() }
+                    .add(CatalogEpisode(season, episode, title, video))
+            } else {
+                results.putIfAbsent(video, item.toFeedResult(title, video).copy(directVideo = true))
+            }
+        }
+        return results.values.map { entry ->
+            val episodes = episodesBySeries[entry.pageUrl] ?: return@map entry
+            entry.copy(episodes = episodes.distinctBy { it.season to it.number }
+                .sortedWith(compareBy(CatalogEpisode::season, CatalogEpisode::number)))
+        }
+    }
+
+    private fun JsonObject.toFeedResult(title: String, page: HttpUrl): SearchResult = SearchResult(
+        title = title,
+        pageUrl = page,
+        description = stringValue("summary")?.take(1000)?.takeIf(String::isNotBlank),
+        posterUrl = stringValue("image")?.let(MediaUrlPolicy::parse),
+    )
+}
+
+private const val MAX_FEED_ITEMS = 120
+private val VIDEO_FEED_VERSIONS = setOf("https://jsonfeed.org/version/1", "https://jsonfeed.org/version/1.1")
+private val VIDEO_FEED_MIME_TYPES = setOf(
+    "video/mp4", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
+)
 
 private class CommonsSearchProvider(private val client: OkHttpClient) : SearchProvider {
     override fun supports(source: HttpUrl): Boolean = MediaUrlPolicy.sameOrigin(commonsOrigin, source)
@@ -211,7 +275,7 @@ private fun JsonObject.hasArchiveFreeLicense(): Boolean {
 
 private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = suspendCancellableCoroutine { continuation ->
     val request = Request.Builder().url(url)
-        .header("Accept", "application/json")
+        .header("Accept", "application/json, application/feed+json")
         .header("User-Agent", API_USER_AGENT)
         .build()
     val call = newCall(request)
@@ -247,7 +311,7 @@ private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
     }
     val body = body ?: throw SearchIncompatibleException()
     val type = body.contentType() ?: throw SearchIncompatibleException()
-    if (type.type != "application" || type.subtype != "json") throw SearchIncompatibleException()
+    if (type.type != "application" || type.subtype !in setOf("json", "feed+json")) throw SearchIncompatibleException()
 
     val source = body.source()
     if (source.request(MAX_API_RESPONSE_BYTES + 1)) throw SearchIncompatibleException()

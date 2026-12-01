@@ -49,6 +49,8 @@ internal class LinkViewModel(
     val state = mutableState.asStateFlow()
     private var analysis: Job? = null
     private var catalogItem = false
+    private var declaredVideoTitle: String? = null
+    private var episodeQueue = emptyList<CatalogEpisode>()
     private data class PlaybackBookmarkKey(
         val source: HttpUrl,
         val format: MediaFormat,
@@ -59,6 +61,8 @@ internal class LinkViewModel(
     fun edit(input: String) {
         analysis?.cancel()
         catalogItem = false
+        declaredVideoTitle = null
+        episodeQueue = emptyList()
         mutableState.value = LinkState(input)
     }
 
@@ -73,6 +77,20 @@ internal class LinkViewModel(
         analyze()
     }
 
+    fun openDeclaredVideo(input: String, title: String) {
+        edit(input)
+        declaredVideoTitle = title
+        analyze()
+    }
+
+    fun openEpisodes(episodes: List<CatalogEpisode>) {
+        val first = episodes.firstOrNull() ?: return
+        edit(first.videoUrl.toString())
+        declaredVideoTitle = first.title
+        episodeQueue = episodes
+        analyze()
+    }
+
     fun analyze() {
         if (mutableState.value.analyzing) return
         val input = mutableState.value.input
@@ -82,9 +100,14 @@ internal class LinkViewModel(
             return
         }
         mutableState.value = LinkState(input, analyzing = true)
-        val sourceResolver = if (catalogItem) catalogResolver else resolver
+        val title = declaredVideoTitle
+        val sourceResolver = when {
+            catalogItem -> catalogResolver
+            title != null -> directResolver
+            else -> resolver
+        }
         analysis = viewModelScope.launch {
-            val discovery = sourceResolver.resolve(url).toState(input, url)
+            val discovery = sourceResolver.resolve(url).toState(input, url, title)
             mutableState.value = preferredCandidate(discovery)?.let {
                 resolveCandidate(it, discovery)
             } ?: discovery
@@ -224,6 +247,7 @@ internal class LinkViewModel(
             val key = PlaybackBookmarkKey(source, video.format)
             resumePositions.remove(key)
             library?.updateResume(playback.libraryUrl, key.storageKey(), 0)
+            if (episodeQueue.size > 1) openEpisodes(episodeQueue.drop(1))
         }
     }
 
@@ -245,8 +269,8 @@ internal class LinkViewModel(
         }
     }
 
-    private fun MediaResolution.toState(input: String, sourceUrl: HttpUrl): LinkState = when (this) {
-        is MediaResolution.Video -> LinkState(input, video = this, playbackSource = sourceUrl)
+    private fun MediaResolution.toState(input: String, sourceUrl: HttpUrl, title: String? = null): LinkState = when (this) {
+        is MediaResolution.Video -> LinkState(input, video = this, playbackSource = sourceUrl, title = title)
         is MediaResolution.Candidates -> LinkState(input, candidates = urls, title = this.title)
         is MediaResolution.Page -> LinkState(
             input,

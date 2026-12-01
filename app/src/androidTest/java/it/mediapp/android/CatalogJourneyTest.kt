@@ -53,25 +53,63 @@ class CatalogJourneyTest {
             MediappScreen(link, search, SourceScanner(resolver), client, window)
         }
 
-        compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_sources)))
-            .performClick()
-        val content = compose.onNodeWithTag("mediapp_screen_content")
-        val sourceField = hasSetTextAction() and hasText(label(R.string.home_source_url))
-        content.performScrollToNode(sourceField)
-        compose.onNode(sourceField).performTextInput("https://archive.org/details/prelinger")
-        content.performScrollToNode(hasText(label(R.string.home_add_source)))
-        compose.onNodeWithText(label(R.string.home_add_source)).performClick()
-        content.performScrollToNode(hasText(label(R.string.search_catalog_browse)))
-        compose.onNodeWithText(label(R.string.search_catalog_browse)).performClick()
+        browseSource("https://archive.org/details/prelinger")
         compose.waitUntil(10_000) { search.state.value.report?.results?.any { it.title == TITLE } == true }
         val card = hasTestTag("remote-search-result:$PAGE")
-        content.performScrollToNode(card)
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
         compose.onNode(hasAnyAncestor(card) and hasText(TITLE)).performClick()
         compose.onNodeWithText("Trama di collaudo").assertExists()
         compose.onNodeWithText(label(R.string.search_catalog_play)).performClick()
         compose.waitUntil(15_000) {
             compose.runOnUiThread { playerView(window.decorView)?.player?.currentPosition?.let { it > 250 } == true }
         }
+    }
+
+    @Test fun browsesAFeedAndPlaysTheNextEpisodeWhenTheSelectedOneEnds() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library)
+        compose.setContent {
+            MediappScreen(link, search, SourceScanner(resolver), client, window)
+        }
+
+        browseSource("https://publisher.example/serie.json")
+        compose.waitUntil(10_000) { search.state.value.report?.results?.any { it.title == SERIES } == true }
+        val card = hasTestTag("remote-search-result:https://publisher.example/serie")
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText(SERIES)).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_season, 1)).assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
+            .performClick()
+        compose.waitUntil(20_000) {
+            compose.runOnUiThread { playerView(window.decorView)?.player?.currentPosition?.let { it > 250 } == true }
+        }
+        compose.runOnUiThread {
+            requireNotNull(playerView(window.decorView)?.player).apply { seekTo(duration - 150) }
+        }
+        compose.waitUntil(20_000) {
+            link.state.value.title == "Seconda" &&
+                compose.runOnUiThread {
+                    playerView(window.decorView)?.player?.currentPosition?.let { it in 251L..10_000L } == true
+                }
+        }
+    }
+
+    private fun browseSource(url: String) {
+        compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_sources)))
+            .performClick()
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val sourceField = hasSetTextAction() and hasText(label(R.string.home_source_url))
+        content.performScrollToNode(sourceField)
+        compose.onNode(sourceField).performTextInput(url)
+        content.performScrollToNode(hasText(label(R.string.home_add_source)))
+        compose.onNodeWithText(label(R.string.home_add_source)).performClick()
+        content.performScrollToNode(hasText(label(R.string.search_catalog_browse)))
+        compose.onNodeWithText(label(R.string.search_catalog_browse)).performClick()
     }
 
     @Test fun searchesTwoCatalogsAndRestoresAPlayedFavoriteFromDisk() {
@@ -183,7 +221,8 @@ class CatalogJourneyTest {
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
-                    "/fixture.mp4", "/download/phase6-film/fixture.mp4" -> {
+                    "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
+                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4" -> {
                         val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
                         if (first != null) {
                             response.code(206)
@@ -199,6 +238,15 @@ class CatalogJourneyTest {
 
         const val PAGE = "https://archive.org/details/phase6-film"
         const val TITLE = "Film di collaudo"
+        const val SERIES = "Serie di collaudo"
+        const val SERIES_FEED = """
+          {"version":"https://jsonfeed.org/version/1.1","title":"Feed di collaudo","items":[
+            {"id":"1","title":"Prima","attachments":[{"url":"https://publisher.example/prima.mp4","mime_type":"video/mp4"}],
+             "_mediapp":{"series":{"title":"Serie di collaudo","url":"https://publisher.example/serie","season":1,"episode":1}}},
+            {"id":"2","title":"Seconda","attachments":[{"url":"https://publisher.example/seconda.mp4","mime_type":"video/mp4"}],
+             "_mediapp":{"series":{"title":"Serie di collaudo","url":"https://publisher.example/serie","season":2,"episode":1}}}
+          ]}
+        """
         const val ARCHIVE_ITEM = """
           {"metadata":{"identifier":"phase6-film","title":"Film di collaudo","mediatype":"movies",
            "collection":"prelinger","licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"},

@@ -172,6 +172,18 @@ internal fun MediappScreen(
                         onOpenScanResult = { openLink(it.source.url) },
                         onOpenLink = openLink,
                         onOpenCatalogLink = { openVideo(it, true) },
+                        onPlayDeclaredVideo = { result ->
+                            scanRequested = false
+                            openSiteOnEntry = false
+                            model.openDeclaredVideo(result.pageUrl.toString(), result.title)
+                            showLink = true
+                        },
+                        onPlayEpisodes = { episodes ->
+                            scanRequested = false
+                            openSiteOnEntry = false
+                            model.openEpisodes(episodes)
+                            showLink = true
+                        },
                         onBrowseLink = { url ->
                             if (MediaUrlPolicy.parse(url) == null) {
                                 openLink(url)

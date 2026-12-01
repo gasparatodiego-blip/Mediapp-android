@@ -8,6 +8,8 @@
     <string name="search_catalog_year">Anno %1$d</string>
     <string name="search_catalog_no_description">Trama non disponibile</string>
     <string name="search_catalog_play">Play</string>
+    <string name="search_catalog_season">Stagione %1$d</string>
+    <string name="search_catalog_episode">Episodio %1$d · %2$s</string>
     <string name="search_catalog_close">Chiudi</string>
     <plurals name="search_catalog_results">
         <item quantity="one">%1$d video nel catalogo</item>

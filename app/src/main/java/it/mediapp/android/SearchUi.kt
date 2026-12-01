@@ -4,11 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,6 +55,8 @@ internal fun LazyListScope.remoteSearchItems(
     artworkClient: OkHttpClient? = null,
     onReloadCatalog: (SavedSource) -> Unit = {},
     onPlayCatalogItem: (String) -> Unit = onOpen,
+    onPlayDeclaredVideo: (SearchResult) -> Unit = { onOpen(it.pageUrl.toString()) },
+    onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
 ) {
     item(key = "remote-search-input") {
         RemoteSearchInput(input, onInputChange, state, hasSources, onSubmit)
@@ -95,11 +100,17 @@ internal fun LazyListScope.remoteSearchItems(
         }
         items(report.results, key = { "remote-search-result:${it.pageUrl}" }) { result ->
             val url = result.pageUrl.toString()
+            val showDetails = state.catalog != null || result.directVideo || result.episodes.isNotEmpty()
             SearchResultCard(
-                result, if (state.catalog != null) onPlayCatalogItem else onOpen,
+                result, {
+                    if (result.directVideo) onPlayDeclaredVideo(result)
+                    else if (state.catalog != null) onPlayCatalogItem(url)
+                    else onOpen(url)
+                },
                 library.firstOrNull { it.url == url },
-                onToggleSaved, onToggleFavorite, showCatalogDetails = state.catalog != null,
+                onToggleSaved, onToggleFavorite, showCatalogDetails = showDetails,
                 artworkClient = artworkClient,
+                onPlayEpisodes = onPlayEpisodes,
             )
         }
         if (report.sources.isNotEmpty()) {
@@ -153,12 +164,13 @@ private fun RemoteSearchInput(
 @Composable
 private fun SearchResultCard(
     result: SearchResult,
-    onOpen: (String) -> Unit,
+    onOpen: () -> Unit,
     entry: LibraryEntry?,
     onToggleSaved: (String, String?) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
     showCatalogDetails: Boolean,
     artworkClient: OkHttpClient?,
+    onPlayEpisodes: (List<CatalogEpisode>) -> Unit,
 ) {
     val url = result.pageUrl.toString()
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
@@ -166,7 +178,7 @@ private fun SearchResultCard(
         Column(
             modifier = Modifier.fillMaxWidth()
                 .clickable(role = Role.Button, onClick = {
-                    if (showCatalogDetails) detailsOpen = true else onOpen(url)
+                    if (showCatalogDetails) detailsOpen = true else onOpen()
                 })
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -196,7 +208,7 @@ private fun SearchResultCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (MediappLibrary.storableUrl(url) != null) {
+        if (result.episodes.isEmpty() && MediappLibrary.storableUrl(url) != null) {
             Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
                 TextButton(onClick = { onToggleSaved(url, result.title) }) {
                     Text(stringResource(if (entry?.saved == true) R.string.home_unsave else R.string.home_save))
@@ -212,20 +224,39 @@ private fun SearchResultCard(
             onDismissRequest = { detailsOpen = false },
             title = { Text(result.title) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     result.year?.let { Text(stringResource(R.string.search_catalog_year, it)) }
                     Text(
                         result.description ?: stringResource(R.string.search_catalog_no_description),
                         maxLines = 12,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    result.episodes.forEachIndexed { index, episode ->
+                        if (index == 0 || result.episodes[index - 1].season != episode.season) {
+                            Text(
+                                stringResource(R.string.search_catalog_season, episode.season),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                        TextButton(onClick = {
+                            detailsOpen = false
+                            onPlayEpisodes(result.episodes.drop(index))
+                        }) {
+                            Text(stringResource(R.string.search_catalog_episode, episode.number, episode.title))
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    detailsOpen = false
-                    onOpen(url)
-                }) { Text(stringResource(R.string.search_catalog_play)) }
+                if (result.episodes.isEmpty()) {
+                    Button(onClick = {
+                        detailsOpen = false
+                        onOpen()
+                    }) { Text(stringResource(R.string.search_catalog_play)) }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { detailsOpen = false }) {
