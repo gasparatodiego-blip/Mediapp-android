@@ -43,6 +43,15 @@ Le date dei commit si riferiscono alla revisione collegata. Per valutare un aggi
 
 La demo MDN del tag video contiene l’esempio come testo nell’editor. Il suo JavaScript crea poi il video nella pagina di anteprima tramite `iframe.srcdoc`. Per questa pagina la ricerca parte dalla sessione interattiva aperta dall’utente e legge il DOM già renderizzato. I frame isolati o di altra origine restano esclusi e ciascun URL candidato è sottoposto al controllo HTTPS e alla verifica del formato. [Demo MDN](https://interactive-examples.mdn.mozilla.net/pages/tabbed/video.html) · [MDN srcdoc](https://developer.mozilla.org/en-US/docs/Web/API/HTMLIFrameElement/srcdoc)
 
+## Ricerca remota multisito
+
+La ricerca nella Libreria filtra i dati locali. **Scansiona sorgenti** analizza direttamente gli URL salvati per trovare media. **Cerca** invia la query soltanto ai cataloghi pubblici compatibili che l’utente ha aggiunto. I risultati sono pagine del catalogo. L’apertura avvia il resolver video, che verifica il formato e l’accesso prima di proporre la riproduzione.
+
+- **Wikimedia Commons.** L’Action API consente di cercare file video e leggere i metadati di licenza. Il provider usa il catalogo dei file video pubblici con licenza libera o in pubblico dominio dichiarata. La pagina del file mostra autore e licenza. [Documentazione API](https://www.mediawiki.org/wiki/API:Search) · [Licenze Commons](https://commons.wikimedia.org/wiki/Commons:Licensing)
+- **Internet Archive.** Advanced Search permette di interrogare i metadati della collezione Prelinger. Il provider cerca titoli, limita i risultati agli elementi video con licenza pubblica dichiarata ed esclude quelli marcati come ad accesso limitato. La scheda originale conserva i crediti e le condizioni applicabili. [Advanced Search](https://archive.org/advancedsearch.php) · [Collezione Prelinger](https://archive.org/details/prelinger) · [Condizioni Internet Archive](https://archive.org/about/terms)
+
+Il coordinatore usa i modelli delle sorgenti salvate e il client HTTPS del resolver. Esegue al massimo tre richieste in parallelo, con 12 secondi per catalogo, e raggruppa le pagine configurate che interrogano lo stesso catalogo. Le sorgenti senza un provider mostrano «Ricerca remota non supportata». Il contratto `SearchProvider` permette di aggiungere cataloghi documentati senza modificare il coordinatore.
+
 ## Profili adattivi Media3
 
 Il probe HTTP cerca l’elemento radice `MPD` in un prefisso limitato anche quando il server usa un MIME XML generico. La verifica del manifest e delle segnalazioni di protezione resta nel percorso di riproduzione. Sorgenti con un preambolo oltre il limite o con XML in una codifica diversa da UTF-8 possono richiedere un altro percorso. [DASH in Media3](https://developer.android.com/media/media3/exoplayer/dash)
