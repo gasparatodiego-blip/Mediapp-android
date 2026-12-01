@@ -38,3 +38,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Nuova Home smartphone
 
 `Mediapp-0.1.0-5758c00-samsung-home-debug.apk` include Home scura/viola, navigazione inferiore e Sorgenti & Aggiungi. Lint, 64 test JVM, build, firma e allineamento verificati. Collaudo Samsung da eseguire.
+
+## Candidato Fase 2 per Samsung
+
+`Mediapp-0.1.0-05db2a7-samsung-web-debug.apk` include la nuova Home e apre in Media3 la singola sorgente HTTPS verificata dopo la scansione nella WebView. Lint, 69 test JVM, build, firma e allineamento verificati. Il collaudo Samsung di questa build resta da eseguire. [PR #57](https://github.com/gasparatodiego-blip/Mediapp-android/pull/57)
