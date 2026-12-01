@@ -22,7 +22,8 @@ if [[ $("${android[@]}" shell getprop ro.kernel.qemu | tr -d '\r') != 1 &&
     echo "Dispositivo non riconosciuto come emulatore." >&2
     exit 2
 fi
-if "${android[@]}" shell pm list packages | tr -d '\r' | grep -Fxq "package:$package"; then
+installed=$("${android[@]}" shell pm list packages | tr -d '\r')
+if grep -Fxq "package:$package" <<< "$installed"; then
     echo "L’emulatore deve partire senza Mediapp installata." >&2
     exit 2
 fi
