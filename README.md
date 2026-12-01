@@ -82,3 +82,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Candidato Samsung con apertura WebView iniziale
 
 `Mediapp-0.1.0-30822ba-samsung-upgrade-debug.apk` contiene la PR #66. Una risposta 401/403 alla verifica iniziale di un URL HTTPS di pagina apre la pagina originale in WebView. Firma compatibile con la #64 `samsung-upgrade-debug.apk`, con aggiornamento verificato su Android 15 emulato. Build, lint, 94 test JVM, firma e allineamento verificati. [PR #66](https://github.com/gasparatodiego-blip/Mediapp-android/pull/66)
+
+## Media Hub 0.2.0 — build di collaudo
+
+APK `Mediapp-0.2.0-78df36a-media-hub-ci-debug.apk` della PR #65. Build, lint e 95 test JVM riusciti. Android 15 emulato ha registrato due errori nei test di cattura screenshot e di navigazione verso Cerca. La firma debug della CI è diversa dalla famiglia Samsung `672c139a…`. [PR #65](https://github.com/gasparatodiego-blip/Mediapp-android/pull/65) · [Run Android](https://github.com/gasparatodiego-blip/Mediapp-android/actions/runs/46662717846)
