@@ -100,9 +100,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF88DDD0),
-                    background = Color(0xFF12171D),
-                    surface = Color(0xFF171F27),
+                    primary = Color(0xFFCAB3FF),
+                    onPrimary = Color(0xFF28124B),
+                    primaryContainer = Color(0xFF49306F),
+                    onPrimaryContainer = Color(0xFFF0E6FF),
+                    background = Color(0xFF100D17),
+                    surface = Color(0xFF1C1728),
+                    onSurface = Color(0xFFF3EDF9),
+                    surfaceVariant = Color(0xFF2C233C),
+                    onSurfaceVariant = Color(0xFFCBC0D9),
                 ),
             ) {
                 key(shareRevision) {
