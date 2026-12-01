@@ -69,7 +69,7 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
     function inspectSecureOpenGraph(doc) {
         const head = doc.head;
         if (!head || head.children.length > 200) return;
-        let roots = 0;
+        let rootUrl = null;
         let secureUrl = null;
         let type = null;
         for (let i = 0; i < head.children.length; i++) {
@@ -79,7 +79,8 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
             switch (tag.getAttribute('property')) {
                 case 'og:video':
                 case 'og:video:url':
-                    if (++roots > 1) return;
+                    if (rootUrl !== null) return;
+                    rootUrl = (tag.getAttribute('content') || '').trim();
                     break;
                 case 'og:video:secure_url':
                     if (secureUrl !== null) return;
@@ -97,11 +98,12 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
             'application/dash+xml',
         ];
         if (type && !supportedTypes.includes(type)) return;
-        if (!secureUrl || !secureUrl.toLowerCase().startsWith('https://')) return;
+        const candidate = secureUrl !== null ? secureUrl : (type ? rootUrl : null);
+        if (!candidate || !candidate.toLowerCase().startsWith('https://')) return;
 
-        const authority = secureUrl.slice(8).split(/[/?#]/, 1)[0];
+        const authority = candidate.slice(8).split(/[/?#]/, 1)[0];
         if (!authority || /[@\s\\]/.test(authority)) return;
-        addUrl(secureUrl);
+        addUrl(candidate);
     }
 
     function inspect(doc, depth, isInlineFrame = false) {

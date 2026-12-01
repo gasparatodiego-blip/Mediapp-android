@@ -127,6 +127,19 @@ class WebSessionDomTest {
         )
     }
 
+    @Test fun findsTypedHttpsVideoMetadataWithoutSeparateSecureTag() {
+        val html = """
+            <head>
+                <meta property="og:video" content="https://stream.example.net/stream">
+                <meta property="og:video:type" content="video/mp4">
+            </head>
+        """.trimIndent()
+        assertEquals(
+            listOf("https://stream.example.net/stream".toHttpUrl()),
+            sampleFixture(mapOf(page to html)),
+        )
+    }
+
     @Test fun samplesAtMostTenDistinctDeclaredCandidatesInOrder() {
         val fixture = (1..12).joinToString(
             separator = "\n",

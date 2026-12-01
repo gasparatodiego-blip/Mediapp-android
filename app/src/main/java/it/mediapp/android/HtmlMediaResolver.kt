@@ -119,14 +119,18 @@ private fun pageTitle(document: Document): String? {
 
 private fun extractSecureOpenGraphVideo(document: Document): List<HttpUrl> {
     val tags = document.head().children().filter { it.normalName() == "meta" }
-    val videoRoots = tags.count { it.attr("property") == "og:video" || it.attr("property") == "og:video:url" }
-    if (videoRoots > 1) return emptyList()
-
-    val secureUrl = tags.singleOrNull { it.attr("property") == "og:video:secure_url" } ?: return emptyList()
+    val videoRoots = tags.filter { it.attr("property") == "og:video" || it.attr("property") == "og:video:url" }
+    val secureTags = tags.filter { it.attr("property") == "og:video:secure_url" }
     val types = tags.filter { it.attr("property") == "og:video:type" }
-    if (types.size > 1 || types.any { !isPlausibleMediaType(it.attr("content")) }) return emptyList()
+    if (videoRoots.size > 1 || secureTags.size > 1 || types.size > 1) return emptyList()
 
-    return listOfNotNull(MediaUrlPolicy.parse(secureUrl.attr("content")))
+    val type = types.singleOrNull()?.attr("content").orEmpty()
+    if (!isPlausibleMediaType(type)) return emptyList()
+    val candidate = secureTags.singleOrNull()
+        ?: videoRoots.singleOrNull()?.takeIf { type.substringBefore(';').isNotBlank() }
+        ?: return emptyList()
+
+    return listOfNotNull(MediaUrlPolicy.parse(candidate.attr("content")))
 }
 
 private fun isPlausibleMediaType(value: String): Boolean {
