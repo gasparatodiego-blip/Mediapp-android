@@ -100,8 +100,9 @@ internal fun WebSessionScreen(
     onSavePage: (Bundle) -> Unit = {},
     fixtureResponse: ((WebResourceRequest) -> WebResourceResponse?)? = null,
 ) {
-    key(pageUrl) {
-        val state = remember { WebSessionState(pageUrl) }
+    var session by remember(pageUrl) { mutableStateOf(WebSessionState(pageUrl)) }
+    val state = session
+    key(state) {
         val latestCandidates by rememberUpdatedState(onCandidates)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val fullscreen = remember(window, pageUrl) { WebFullscreenHost(window) }
@@ -171,12 +172,12 @@ internal fun WebSessionScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = state.currentHost,
+                        text = pageUrl.host,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    state.title?.takeUnless { it.equals(state.currentHost, ignoreCase = true) }?.let { title ->
+                    state.title?.takeUnless { it.equals(pageUrl.host, ignoreCase = true) }?.let { title ->
                         Text(
                             text = title,
                             maxLines = 1,
@@ -195,15 +196,18 @@ internal fun WebSessionScreen(
                     Text(stringResource(R.string.web_session_scan))
                 }
             }
-            if (state.canGoBack || state.canRetry) {
+            if (state.canGoBack || state.canRetry || state.rendererGone) {
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     if (state.canGoBack) {
                         TextButton(onClick = { state.goBack() }) {
                             Text(stringResource(R.string.web_session_back))
                         }
                     }
-                    if (state.canRetry) {
-                        TextButton(onClick = state::reload) {
+                    if (state.canRetry || state.rendererGone) {
+                        TextButton(onClick = {
+                            if (state.rendererGone) session = WebSessionState(pageUrl, state.currentPage)
+                            else state.reload()
+                        }) {
                             Text(stringResource(R.string.web_session_reload))
                         }
                     }
@@ -228,9 +232,8 @@ internal fun WebSessionScreen(
                             state.view = view
                             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
                             if (MediaUrlPolicy.allows(pageUrl)) {
-                                if (savedPage == null || view.restoreState(savedPage) == null) {
-                                    view.loadUrl(pageUrl.toString())
-                                }
+                                val restored = state.restartPage == null && savedPage?.let(view::restoreState) != null
+                                if (!restored) view.loadUrl(state.currentPage)
                                 state.updateHistory(view)
                             } else {
                                 state.loadFailed(R.string.web_session_navigation_blocked)
@@ -244,11 +247,14 @@ internal fun WebSessionScreen(
     }
 }
 
-private class WebSessionState(private val initialPage: HttpUrl) {
+private class WebSessionState(
+    private val initialPage: HttpUrl,
+    val restartPage: String? = null,
+) {
     var view: WebView? = null
     var navigation by mutableStateOf(0)
         private set
-    var currentHost by mutableStateOf(initialPage.host)
+    var currentPage = restartPage ?: initialPage.toString()
         private set
     var canGoBack by mutableStateOf(false)
         private set
@@ -281,7 +287,8 @@ private class WebSessionState(private val initialPage: HttpUrl) {
         val history = view.copyBackForwardList()
         val previous = history.currentIndex - 1
         canGoBack = previous >= 0 && allowsWebSessionNavigation(initialPage, history.getItemAtIndex(previous).url)
-        view.url?.let { MediaUrlPolicy.parse(it.substringBefore('#')) }?.let { currentHost = it.host }
+        val page = view.url
+        if (page != null && allowsWebSessionNavigation(initialPage, page)) currentPage = page
     }
 
     fun goBack(): Boolean {
@@ -335,7 +342,8 @@ private class WebSessionState(private val initialPage: HttpUrl) {
 
     fun rendererExited() {
         rendererGone = true
-        loadFailed()
+        canGoBack = false
+        loadFailed(R.string.web_session_renderer_exited)
     }
 
     fun scan(onCandidates: (List<HttpUrl>, String?, HttpUrl) -> Unit) {
