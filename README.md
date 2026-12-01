@@ -54,3 +54,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Fase 4 — Libreria e ripresa
 
 `Mediapp-0.1.0-b10ae8f-fase-4-debug.apk` integra la ricerca multisito con salvataggio dei link video in Libreria, Preferiti persistenti, Cronologia e ripresa della visione. Include la correzione dell'area di apertura dei risultati di ricerca e sostituisce la build `a53d24b`. Build debug, lint, 86 test JVM, firma v2 e allineamento verificati. L’APK strumentale è stato compilato. Le build della Fase 4 usano un certificato debug diverso dall’APK della Fase 3. [PR #60](https://github.com/gasparatodiego-blip/Mediapp-android/pull/60)
+
+## Candidato Samsung con firma della Fase 3
+
+`Mediapp-0.1.0-b10ae8f-samsung-upgrade-debug.apk` contiene il codice della PR #60 e usa il certificato debug della Fase 3. Aggiornamento dalla Fase 3 verificato su Android 15 emulato. Build locale, lint, 86 test JVM, firma e allineamento verificati. Il collaudo Samsung e la pagina MDN restano da verificare. [PR #60](https://github.com/gasparatodiego-blip/Mediapp-android/pull/60)
