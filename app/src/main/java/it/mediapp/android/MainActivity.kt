@@ -210,7 +210,7 @@ private fun LinkScreen(
     var lastWebPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var browserError by remember(state.input) { mutableStateOf<LinkError?>(null) }
-    LaunchedEffect(state.webFallbackPage) {
+    LaunchedEffect(state) {
         state.webFallbackPage?.let { pendingPage = it }
     }
     LaunchedEffect(pendingPage) {
@@ -302,7 +302,7 @@ private fun LinkScreen(
                     OutlinedButton(enabled = pendingPage == null, onClick = {
                         focusManager.clearFocus()
                         browserError = null
-                        pendingPage = lastWebPage ?: pageUrl
+                        pendingPage = state.webSourcePage ?: lastWebPage ?: pageUrl
                     }) {
                         Text(stringResource(
                             if (state.error == LinkError.Playback || state.webFallbackPage != null) R.string.web_session_fallback
