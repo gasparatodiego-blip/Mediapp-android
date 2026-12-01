@@ -86,3 +86,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Media Hub 0.2.0 — build di collaudo
 
 APK `Mediapp-0.2.0-78df36a-media-hub-ci-debug.apk` della PR #65. Build, lint e 95 test JVM riusciti. Android 15 emulato ha registrato due errori nei test di cattura screenshot e di navigazione verso Cerca. La firma debug della CI è diversa dalla famiglia Samsung `672c139a…`. [PR #65](https://github.com/gasparatodiego-blip/Mediapp-android/pull/65) · [Run Android](https://github.com/gasparatodiego-blip/Mediapp-android/actions/runs/46662717846)
+
+## Media Hub 0.2.0 con navigazione WebView
+
+APK `Mediapp-0.2.0-99d675c-web-detail-ci-debug.apk` della PR #67. Build e lint riusciti, 98 test JVM e 35 test Android superati su Android 15 emulato. La firma debug della CI è diversa dalla famiglia Samsung `672c139a…`. Le immagini nella cartella `screenshots/99d675c` provengono dall'emulatore del run. [PR #67](https://github.com/gasparatodiego-blip/Mediapp-android/pull/67) · [Run Android](https://github.com/gasparatodiego-blip/Mediapp-android/actions/runs/46666390233)
