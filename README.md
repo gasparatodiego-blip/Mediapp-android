@@ -90,3 +90,7 @@ APK `Mediapp-0.2.0-78df36a-media-hub-ci-debug.apk` della PR #65. Build, lint e 9
 ## Media Hub 0.2.0 con navigazione WebView
 
 APK `Mediapp-0.2.0-99d675c-web-detail-ci-debug.apk` della PR #67. Build e lint riusciti, 98 test JVM e 35 test Android superati su Android 15 emulato. La firma debug della CI è diversa dalla famiglia Samsung `672c139a…`. Le immagini nella cartella `screenshots/99d675c` provengono dall'emulatore del run. [PR #67](https://github.com/gasparatodiego-blip/Mediapp-android/pull/67) · [Run Android](https://github.com/gasparatodiego-blip/Mediapp-android/actions/runs/46666390233)
+
+## Mediapp 0.2.0 con firma del candidato Samsung
+
+`Mediapp-0.2.0-3accc5f-samsung-upgrade-debug.apk` contiene Media Hub C, navigazione delle schede, scansione automatica al fallback iniziale e ripresa dei segnalibri della 0.1.0. Firma compatibile con la #64 e la #66. Aggiornamento dalla #66 verificato su Android 15 emulato, con preferenze di prova identiche dopo l’installazione. Build, lint e 99 test JVM superati. [PR #68](https://github.com/gasparatodiego-blip/Mediapp-android/pull/68)
