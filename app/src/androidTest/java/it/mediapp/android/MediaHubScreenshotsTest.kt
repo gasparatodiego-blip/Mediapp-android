@@ -1,6 +1,7 @@
 package it.mediapp.android
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -8,7 +9,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
@@ -18,8 +18,8 @@ import org.junit.runner.RunWith
 class MediaHubScreenshotsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @SdkSuppress(minSdkVersion = 31)
     @Test fun capturesTheFourMediaHubDestinations() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val automation = instrumentation.uiAutomation
         val directory = "/data/local/tmp/media-hub-screenshots"
