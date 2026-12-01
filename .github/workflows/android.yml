@@ -65,3 +65,44 @@ jobs:
             app/build/test-results/testDebugUnitTest/*.xml
             app/build/outputs/androidTest-results/connected/debug/**/*.xml
           if-no-files-found: warn
+
+  published-upgrade:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 33e540bc628681ac1b3f3870525f990d3fd7c450
+          path: published-apks
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Mediapp-0.1.0-083f5a2-fase-5-debug.apk
+            /Mediapp-0.1.0-0a38cda-fase-6-debug.apk
+          persist-credentials: false
+      - name: Check published APK checksums
+        working-directory: published-apks
+        run: |
+          sha256sum -c <<'CHECKSUMS'
+          f089ef562a0eecef2d989d25898d033a90fd28b070a660669f3d078dcc21e5a2  Mediapp-0.1.0-083f5a2-fase-5-debug.apk
+          13392921c3d566e3ef61299ac611089539d9638fa33a7e4b6de74e60cab45413  Mediapp-0.1.0-0a38cda-fase-6-debug.apk
+          CHECKSUMS
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --action=add --subsystem-match=misc
+      - name: Install, update and reopen the signed candidate
+        uses: ReactiveCircus/android-emulator-runner@324029e2f414c084d8b15ba075288885e74aef9c # v2.34.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: >-
+            ./scripts/test-published-apk-upgrade.sh
+            published-apks/Mediapp-0.1.0-083f5a2-fase-5-debug.apk
+            published-apks/Mediapp-0.1.0-0a38cda-fase-6-debug.apk
