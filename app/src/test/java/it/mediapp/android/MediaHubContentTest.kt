@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MediaHubContentTest {
+    @Test fun highlightsTheHumanTitleWithoutRepeatingUntitledHosts() {
+        val host = "interactive-examples.mdn.mozilla.net"
+        val url = "https://$host/media/flower.mp4"
+        assertEquals(FeaturedMediaLabel(host, null), featuredMediaLabel(LibraryEntry(url, null)))
+        assertEquals(FeaturedMediaLabel(host, null), featuredMediaLabel(LibraryEntry(url, host.uppercase())))
+        assertEquals(FeaturedMediaLabel("Flower", host), featuredMediaLabel(LibraryEntry(url, "Flower")))
+    }
+
     @Test fun onlyWatchedEntriesAppearInHistoryAndResumeShelves() {
         val saved = LibraryEntry("https://example.com/saved", "Saved", saved = true)
         val finished = LibraryEntry("https://example.com/finished", "Finished", watched = true)
