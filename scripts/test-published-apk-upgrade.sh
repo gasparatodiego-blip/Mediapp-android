@@ -61,5 +61,36 @@ launch
 launch
 "${android[@]}" exec-out run-as "$package" cat "$prefs" > "$scratch/after.xml"
 cmp "$scratch/before.xml" "$scratch/after.xml"
+read_screen() {
+    "${android[@]}" shell uiautomator dump /data/local/tmp/mediapp-upgrade-window.xml > /dev/null
+    "${android[@]}" exec-out cat /data/local/tmp/mediapp-upgrade-window.xml > "$scratch/window.xml"
+}
+
+for section in Libreria Preferiti Cronologia; do
+    read_screen
+    point=$(python3 - "$scratch/window.xml" "$section" <<'PYTHON'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+path, section = sys.argv[1:]
+matching = []
+for node in ET.parse(path).iter("node"):
+    if section in (node.get("text"), node.get("content-desc")):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+        matching.append(((x1 + x2) // 2, (y1 + y2) // 2))
+if not matching:
+    raise SystemExit(f"Scheda non visibile: {section}")
+print(*max(matching, key=lambda point: point[1]))
+PYTHON
+    )
+    read -r x y <<< "$point"
+    "${android[@]}" shell input tap "$x" "$y"
+    read_screen
+    grep -Fq 'text="Fixture MVP"' "$scratch/window.xml"
+    echo "Record ripristinato nella scheda $section."
+done
+grep -Fq 'text="Riprendi da 0:12"' "$scratch/window.xml"
+
 "${android[@]}" shell dumpsys meminfo "$package" | awk '/TOTAL PSS:/ {print}'
-echo "Aggiornamento e riapertura completati. Preferiti, libreria, cronologia, segnalibro e sorgente sintetici conservati."
+echo "Aggiornamento e riapertura completati. Preferenze conservate e record visibile in Libreria, Preferiti e Cronologia con ripresa a 0:12."
