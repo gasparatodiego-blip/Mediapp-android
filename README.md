@@ -34,3 +34,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Candidato con rilevamento video Open Graph
 
 `Mediapp-0.1.0-8d144f0-samsung-mvp-debug.apk` estende il rilevamento HTML e WebView. Verificati lint, 64 test JVM, build, firma e allineamento. Collaudo Samsung da eseguire.
+
+## Nuova Home smartphone
+
+`Mediapp-0.1.0-5758c00-samsung-home-debug.apk` include Home scura/viola, navigazione inferiore e Sorgenti & Aggiungi. Lint, 64 test JVM, build, firma e allineamento verificati. Collaudo Samsung da eseguire.
