@@ -3,6 +3,7 @@ package it.mediapp.android
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -16,6 +17,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,6 +114,53 @@ class WebDetailNavigationTest {
 
         compose.waitUntil(15_000) { result.value != null }
         assertEquals(listOf(page.resolve("clip.mp4")) to page, result.value)
+    }
+
+    @Test fun reloadAfterRendererExitRestoresTheVideoPageAndItsScan() {
+        val home = "https://media.example.com/".toHttpUrl()
+        val detail = home.resolve("catalog/detail.html")!!
+        val result = mutableStateOf<Pair<List<HttpUrl>, HttpUrl>?>(null)
+        compose.setContent {
+            WebSessionScreen(
+                pageUrl = home,
+                window = compose.activity.window,
+                onDismiss = {},
+                onCandidates = { candidates, _, page -> result.value = candidates to page },
+                fixtureResponse = { request ->
+                    val html = if (request.url.encodedPath == detail.encodedPath) {
+                        """<title>Scheda fixture</title><video preload="none" src="clip.mp4"></video>"""
+                    } else {
+                        """<title>Catalogo fixture</title><a id="card" href="catalog/detail.html#clip">Apri scheda</a>"""
+                    }
+                    WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                },
+            )
+        }
+
+        waitForPage("Catalogo fixture")
+        val originalView = compose.runOnIdle {
+            requireNotNull(findWebView(compose.activity.window.decorView)).also {
+                it.evaluateJavascript("document.querySelector('#card').click()", null)
+            }
+        }
+        waitForPage("Scheda fixture")
+        compose.runOnIdle {
+            val exit = object : RenderProcessGoneDetail() {
+                override fun didCrash() = true
+                override fun rendererPriorityAtExit() = WebView.RENDERER_PRIORITY_BOUND
+            }
+            assertTrue(originalView.webViewClient.onRenderProcessGone(originalView, exit))
+        }
+        compose.onNodeWithText(compose.activity.getString(R.string.web_session_reload)).performClick()
+        waitForPage("Scheda fixture")
+        compose.runOnIdle {
+            val recoveredView = requireNotNull(findWebView(compose.activity.window.decorView))
+            assertNotSame(originalView, recoveredView)
+            assertEquals("$detail#clip", recoveredView.url)
+        }
+        compose.onNodeWithText(compose.activity.getString(R.string.web_session_scan)).performClick()
+        compose.waitUntil(10_000) { result.value != null }
+        assertEquals(listOf(detail.resolve("clip.mp4")) to detail, result.value)
     }
 
     private fun waitForPage(title: String) {
