@@ -66,3 +66,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Fase 5 con firma del candidato Samsung
 
 `Mediapp-0.1.0-083f5a2-samsung-upgrade-debug.apk` contiene il codice della PR #61 e usa la firma della #59 e della #60 `samsung-upgrade-debug.apk`. Aggiornamento, lint, 86 test JVM e riproduzione HTML→MP4 con fixture locale verificati su Android 15 emulato. Il collaudo fisico Samsung resta aperto. [PR #61](https://github.com/gasparatodiego-blip/Mediapp-android/pull/61)
+
+## Fase 6 — Compatibilità multisito
+
+`Mediapp-0.1.0-0a38cda-fase-6-debug.apk` contiene risultati multisito progressivi, annullamento della ricerca e rilevamento con alternative HTML e metadati. Verificati build, lint, 90 test JVM, firma v2 e allineamento. È compatibile per firma, pacchetto e versionCode con `083f5a2-fase-5-debug.apk` e `b10ae8f-fase-4-debug.apk`. La PR #59 e i candidati `samsung-upgrade-debug.apk` usano l’altro certificato e richiedono una build firmata con quella chiave per un aggiornamento senza perdita dei dati. [PR #62](https://github.com/gasparatodiego-blip/Mediapp-android/pull/62)
