@@ -42,3 +42,7 @@ Scarica `Mediapp-0.1.0-2392f79-samsung-mvp-debug.apk` con **Download raw file**.
 ## Candidato Fase 2 per Samsung
 
 `Mediapp-0.1.0-05db2a7-samsung-web-debug.apk` include la nuova Home e apre in Media3 la singola sorgente HTTPS verificata dopo la scansione nella WebView. Lint, 69 test JVM, build, firma e allineamento verificati. Il collaudo Samsung di questa build resta da eseguire. [PR #57](https://github.com/gasparatodiego-blip/Mediapp-android/pull/57)
+
+## Compatibilità multisito
+
+`Mediapp-0.1.0-0935717-samsung-multisite-debug.apk` rileva metadati VideoObject e propone la WebView per i player incorporati. Build, lint, 73 test JVM, firma e allineamento verificati. [PR #58](https://github.com/gasparatodiego-blip/Mediapp-android/pull/58)
