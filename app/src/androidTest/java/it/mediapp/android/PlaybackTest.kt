@@ -74,6 +74,11 @@ class PlaybackTest {
         assertVideoPlays()
     }
 
+    @Test fun playsSintelFromTheW3cMediaEventsPage() {
+        enterLink("https://www.w3.org/2010/05/video/mediaevents.html")
+        assertVideoPlays()
+    }
+
     @Test fun showsAHelpfulErrorForAnAuthorizedPageWithoutVideo() {
         enterLink("https://example.com/")
         val unsupported = hasText(label(R.string.error_unsupported))

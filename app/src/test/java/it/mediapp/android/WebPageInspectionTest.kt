@@ -23,6 +23,15 @@ class WebPageInspectionTest {
         assertFalse(hasInteractiveFrame(Jsoup.parse("<template><iframe></iframe></template>"), page))
     }
 
+    @Test fun suggestsWebFallbackForADeclaredCrossOriginPlayer() {
+        val embedded = """<iframe src="https://player.example.net/embed/clip" allow="autoplay; fullscreen"></iframe>"""
+        assertTrue(hasInteractiveFrame(Jsoup.parse(embedded), page))
+        assertTrue(hasInteractiveFrame(Jsoup.parse(embedded.replace("allow=\"autoplay; fullscreen\"", "allowfullscreen")), page))
+        assertFalse(hasInteractiveFrame(Jsoup.parse(embedded.replace("autoplay; fullscreen", "payment")), page))
+        assertFalse(hasInteractiveFrame(Jsoup.parse(embedded.replace("https:", "http:")), page))
+        assertTrue(extractIframeUrls(embedded, page).isEmpty())
+    }
+
     @Test fun resolvesSameOriginFramesAgainstActiveBaseInDocumentOrder() {
         val html = """
             <head><base href="/library/"></head>
