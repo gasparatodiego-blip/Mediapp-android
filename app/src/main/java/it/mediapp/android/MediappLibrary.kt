@@ -41,7 +41,7 @@ internal class MediappLibrary(
     val entries = libraryEntries.asStateFlow()
 
     private val savedSources = MutableStateFlow(
-        read(SOURCES_KEY).orEmpty().lineSequence().mapNotNull { line ->
+        (read(SOURCES_KEY) ?: read(PREVIOUS_SOURCES_KEY)).orEmpty().lineSequence().mapNotNull { line ->
             storableUrl(line.substringBefore('\t'))?.let { SavedSource(it, !line.endsWith("\t0")) }
         }.distinctBy(SavedSource::url).take(MAX_SAVED_SOURCES).toList(),
     )
@@ -146,7 +146,8 @@ internal class MediappLibrary(
         private const val ENTRIES_KEY = "entries_v3"
         private const val PREVIOUS_ENTRIES_KEY = "entries_v2"
         private const val LEGACY_ENTRIES_KEY = "entries_v1"
-        private const val SOURCES_KEY = "sources_v1"
+        private const val SOURCES_KEY = "sources_v2"
+        private const val PREVIOUS_SOURCES_KEY = "sources_v1"
         private const val MAX_ENTRIES = 50
 
         internal fun storableUrl(input: String): String? =

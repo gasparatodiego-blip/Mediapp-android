@@ -95,8 +95,6 @@ internal fun HomeScreen(
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by rememberSaveable { mutableStateOf("") }
-    var search by rememberSaveable { mutableStateOf("") }
-    var sortByTitle by rememberSaveable { mutableStateOf(false) }
     var pendingSourceRemoval by rememberSaveable { mutableStateOf<String?>(null) }
     var remoteQuery by rememberSaveable { mutableStateOf(searchState.query) }
     var sourceInput by rememberSaveable { mutableStateOf("") }
@@ -114,19 +112,6 @@ internal fun HomeScreen(
     val hasEnabledSources = sources.any(SavedSource::enabled)
     val canSubmitFromHome = hasEnabledSources && remoteQuery.trim().length in 1..MAX_SEARCH_QUERY_LENGTH
     val content = remember(library) { mediaHubContent(library) }
-    val visibleEntries = remember(content, tab, search, sortByTitle) {
-        val entries = when (tab) {
-            HomeTab.Library -> content.saved
-            HomeTab.Favorites -> content.favorites
-            HomeTab.History -> content.recent
-            else -> emptyList()
-        }.filter { entry ->
-            entry.title.orEmpty().contains(search.trim(), ignoreCase = true) ||
-                entry.url.substringBefore('?').contains(search.trim(), ignoreCase = true)
-        }
-        if (sortByTitle) entries.sortedBy { it.title.orEmpty().ifBlank { displayHost(it.url) }.lowercase() }
-        else entries
-    }
     val pasteLink = {
         val clip = clipboard.primaryClip
         if (clip != null && clip.itemCount > 0) {
@@ -159,6 +144,21 @@ internal fun HomeScreen(
     ) {
         Column(Modifier.safeDrawingPadding().imePadding()) {
             destinationState.SaveableStateProvider(tab.name) {
+                var search by rememberSaveable { mutableStateOf("") }
+                var sortByTitle by rememberSaveable { mutableStateOf(false) }
+                val visibleEntries = remember(content, tab, search, sortByTitle) {
+                    val entries = when (tab) {
+                        HomeTab.Library -> content.saved
+                        HomeTab.Favorites -> content.favorites
+                        HomeTab.History -> content.recent
+                        else -> emptyList()
+                    }.filter { entry ->
+                        entry.title.orEmpty().contains(search.trim(), ignoreCase = true) ||
+                            entry.url.substringBefore('?').contains(search.trim(), ignoreCase = true)
+                    }
+                    if (sortByTitle) entries.sortedBy { it.title.orEmpty().ifBlank { displayHost(it.url) }.lowercase() }
+                    else entries
+                }
                 val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
                 LazyColumn(
                     state = listState,
