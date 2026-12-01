@@ -86,7 +86,7 @@ private class CommonsSearchProvider(private val client: OkHttpClient) : SearchPr
     }
 }
 
-private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogProvider {
+private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogPlaybackProvider {
     override fun supports(source: HttpUrl): Boolean = MediaUrlPolicy.sameOrigin(archiveOrigin, source)
 
     override fun searchScope(source: HttpUrl): HttpUrl = archiveOrigin
@@ -98,6 +98,49 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
     override suspend fun browse(source: HttpUrl): List<SearchResult> = fetchVideos(null)
 
     override suspend fun search(source: HttpUrl, query: String): List<SearchResult> = fetchVideos(query)
+
+    override fun supportsItem(page: HttpUrl): Boolean = itemIdentifier(page) != null
+
+    override suspend fun mediaForItem(page: HttpUrl): MediaResolution {
+        val identifier = itemIdentifier(page) ?: return MediaResolution.Unsupported
+        val metadataUrl = archiveOrigin.newBuilder().addPathSegment("metadata").addPathSegment(identifier).build()
+        val item = try {
+            client.getSearchJson(metadataUrl)
+        } catch (error: SearchIncompatibleException) {
+            return if (error.accessDenied) MediaResolution.AccessDenied else MediaResolution.Unsupported
+        } catch (_: BlockedMediaRequest) {
+            return MediaResolution.Blocked
+        } catch (_: IOException) {
+            return MediaResolution.NetworkError
+        }
+        val metadata = item.objectValue("metadata") ?: return MediaResolution.Unsupported
+        if (metadata.stringValue("identifier") != identifier || metadata.stringValue("mediatype") != "movies" ||
+            !metadata.isPrelinger()
+        ) return MediaResolution.Unsupported
+        if (!item.permitsAbsentOrFalse("is_dark") || !metadata.permitsAbsentOrFalse("access-restricted-item") ||
+            !item.permitsAbsentOrFalse("access-restricted-item") || !metadata.hasArchiveFreeLicense()
+        ) return MediaResolution.AccessDenied
+
+        val files = item.arrayValue("files") ?: return MediaResolution.Unsupported
+        val file = files.asSequence().mapNotNull { it.asObject() }
+            .filter { it.permitsAbsentOrFalse("private") }
+            .mapNotNull { entry ->
+                val name = entry.stringValue("name")?.takeIf(::isArchiveMp4Name) ?: return@mapNotNull null
+                val rank = archiveMp4Formats.indexOf(entry.stringValue("format")?.lowercase())
+                if (rank == -1) null else rank to name
+            }
+            .minWithOrNull(compareBy<Pair<Int, String>> { it.first }.thenBy { it.second })?.second
+            ?: return MediaResolution.IncompatibleFormat
+        val download = archiveOrigin.newBuilder().addPathSegment("download")
+            .addPathSegment(identifier).addPathSegment(file).build()
+        return MediaResolution.Candidates(listOf(download), sanitizeWebPageTitle(metadata.stringValue("title")))
+    }
+
+    private fun itemIdentifier(page: HttpUrl): String? =
+        page.pathSegments.lastOrNull()?.takeIf {
+            supports(page) && page.query == null && page.pathSegments.size == 2 &&
+                page.pathSegments.first() == "details" && archiveIdentifier.matches(it)
+        }
 
     private suspend fun fetchVideos(query: String?): List<SearchResult> {
         val filter = "mediatype:movies AND NOT access-restricted-item:true AND collection:prelinger AND licenseurl:*"
@@ -132,15 +175,7 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
     }
 
     private fun toVideoResult(document: JsonObject, includeDetails: Boolean): SearchResult? {
-        val restricted = document["access-restricted-item"]
-        if (restricted != null && restricted.asJsonBoolean() != false &&
-            !document.stringValue("access-restricted-item").equals("false", ignoreCase = true)
-        ) return null
-
-        val license = document.stringValue("licenseurl")?.toHttpUrlOrNull() ?: return null
-        if (license.host != "creativecommons.org" || license.username.isNotEmpty() || license.password.isNotEmpty() ||
-            !archiveFreeLicensePath.matches(license.encodedPath)
-        ) return null
+        if (!document.permitsAbsentOrFalse("access-restricted-item") || !document.hasArchiveFreeLicense()) return null
         val identifier = document.stringValue("identifier")?.takeIf(archiveIdentifier::matches) ?: return null
         val title = sanitizeWebPageTitle(document.stringValue("title")) ?: return null
         val pageUrl = archiveOrigin.newBuilder().addPathSegment("details").addPathSegment(identifier).build()
@@ -153,6 +188,25 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
         val poster = archiveOrigin.newBuilder().addPathSegments("services/img").addPathSegment(identifier).build()
         return SearchResult(title, pageUrl, description, year, poster)
     }
+}
+
+private val archiveMp4Formats = listOf("h.264", "mpeg4", "512kb mpeg4", "hires mpeg4")
+
+private fun isArchiveMp4Name(name: String): Boolean =
+    name.length <= 240 && name.endsWith(".mp4", ignoreCase = true) && !name.startsWith('.') &&
+        name.none { it.isISOControl() || it in "/\\?#" }
+
+private fun JsonObject.isPrelinger(): Boolean =
+    stringValue("collection") == "prelinger" ||
+        arrayValue("collection")?.any { it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString == "prelinger" } == true
+
+private fun JsonObject.permitsAbsentOrFalse(key: String): Boolean =
+    !has(key) || this[key]?.asJsonBoolean() == false || stringValue(key).equals("false", ignoreCase = true)
+
+private fun JsonObject.hasArchiveFreeLicense(): Boolean {
+    val license = stringValue("licenseurl")?.toHttpUrlOrNull() ?: return false
+    return license.host == "creativecommons.org" && license.port == (if (license.isHttps) 443 else 80) &&
+        license.username.isEmpty() && license.password.isEmpty() && archiveFreeLicensePath.matches(license.encodedPath)
 }
 
 private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = suspendCancellableCoroutine { continuation ->
@@ -185,6 +239,7 @@ private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = suspe
 private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
     if (!MediaUrlPolicy.sameOrigin(expectedUrl, request.url)) throw SearchIncompatibleException()
     when (code) {
+        401, 403, 451 -> throw SearchIncompatibleException(accessDenied = true)
         408 -> throw SocketTimeoutException("Search service request timeout")
         429, in 500..599 -> throw IOException("Search service temporarily unavailable")
         200 -> Unit

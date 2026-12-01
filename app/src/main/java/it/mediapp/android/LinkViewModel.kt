@@ -43,10 +43,12 @@ internal class LinkViewModel(
     private val resolver: MediaResolver,
     private val directResolver: MediaResolver = resolver,
     val library: MediappLibrary? = null,
+    private val catalogResolver: MediaResolver = resolver,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(LinkState())
     val state = mutableState.asStateFlow()
     private var analysis: Job? = null
+    private var catalogItem = false
     private data class PlaybackBookmarkKey(
         val source: HttpUrl,
         val format: MediaFormat,
@@ -56,11 +58,18 @@ internal class LinkViewModel(
 
     fun edit(input: String) {
         analysis?.cancel()
+        catalogItem = false
         mutableState.value = LinkState(input)
     }
 
     fun openLink(input: String) {
         edit(input)
+        analyze()
+    }
+
+    fun openCatalogLink(input: String) {
+        edit(input)
+        catalogItem = true
         analyze()
     }
 
@@ -73,8 +82,9 @@ internal class LinkViewModel(
             return
         }
         mutableState.value = LinkState(input, analyzing = true)
+        val sourceResolver = if (catalogItem) catalogResolver else resolver
         analysis = viewModelScope.launch {
-            val discovery = resolver.resolve(url).toState(input, url)
+            val discovery = sourceResolver.resolve(url).toState(input, url)
             mutableState.value = preferredCandidate(discovery)?.let {
                 resolveCandidate(it, discovery)
             } ?: discovery
