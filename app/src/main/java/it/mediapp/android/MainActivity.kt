@@ -263,6 +263,7 @@ private fun LinkScreen(
                 pageUrl = page,
                 window = window,
                 onDismiss = { browserPage = null },
+                scanOnOpen = state.initialWebPage == page,
                 fallbackMessage = if (state.initialWebPage == page) R.string.web_probe_limited
                     else state.error?.messageId?.takeIf { state.webFallbackPage == page },
                 savedPage = savedWebPage,

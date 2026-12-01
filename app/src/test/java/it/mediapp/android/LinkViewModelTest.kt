@@ -1,5 +1,6 @@
 package it.mediapp.android
 
+import java.security.MessageDigest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -200,6 +201,38 @@ class LinkViewModelTest {
         assertEquals(12_000L, model.resumePosition(playback))
         model.playbackCompleted(playback)
         assertEquals(0L, store.entry(detail.toString())?.positionMs)
+    }
+
+    @Test fun resumesLegacyLandingBookmarkOnlyForTheSameVerifiedWebMedia() {
+        val landing = "https://example.com/"
+        val detail = "https://example.com/detail".toHttpUrl()
+        val otherDetail = "https://example.com/other".toHttpUrl()
+        val remembered = "https://example.com/remembered.mp4".toHttpUrl()
+        val different = "https://example.com/different.mp4".toHttpUrl()
+        val fingerprint = MessageDigest.getInstance("SHA-256")
+            .digest(remembered.toString().encodeToByteArray()).joinToString("") { "%02x".format(it) }
+        val records = mutableMapOf("entries_v2" to "$landing\t1\t1\t1\t${fingerprint}:MP4\t12000\tTitolo")
+        val store = MediappLibrary(records::get) { key, value -> records[key] = value }
+        val direct = resolving { MediaResolution.Video(it, MediaFormat.MP4) }
+        val model = LinkViewModel(direct, direct, store)
+
+        model.edit(landing)
+        model.acceptWebCandidates(listOf(different), sourcePage = otherDetail)
+        val unrelated = model.state.value
+        assertEquals(0L, model.resumePosition(unrelated))
+        model.playbackStarted(unrelated)
+        assertEquals(12_000L, store.entry(landing)?.positionMs)
+        assertTrue(requireNotNull(store.entry(otherDetail.toString())).watched)
+
+        model.edit(landing)
+        model.acceptWebCandidates(listOf(different, remembered), sourcePage = detail)
+        val resumed = model.state.value
+        assertEquals(remembered, resumed.playbackSource)
+        assertEquals(12_000L, model.resumePosition(resumed))
+        model.playbackStarted(resumed)
+        model.playbackCompleted(resumed)
+        assertEquals(0L, store.entry(landing)?.positionMs)
+        assertNull(store.entry(detail.toString()))
     }
 
     @Test fun singleWebCandidateOpensPlaybackOnlyAfterVerification() {

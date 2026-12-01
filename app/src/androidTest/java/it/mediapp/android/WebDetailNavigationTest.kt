@@ -85,6 +85,34 @@ class WebDetailNavigationTest {
         waitForPage("Catalogo fixture")
     }
 
+    @Test fun initialProbeFallbackScansLoadedPageWithoutTouchingTheScanButton() {
+        val page = "https://media.example.com/html/video.asp".toHttpUrl()
+        val result = mutableStateOf<Pair<List<HttpUrl>, HttpUrl>?>(null)
+        val html = """<title>Pagina fixture</title>
+            <video preload="none"><source src="clip.mp4" type="video/mp4"></video>""".trimIndent()
+        compose.setContent {
+            WebSessionScreen(
+                pageUrl = page,
+                window = compose.activity.window,
+                onDismiss = {},
+                scanOnOpen = true,
+                onCandidates = { candidates, _, sourcePage ->
+                    result.value = candidates to sourcePage
+                },
+                fixtureResponse = { request ->
+                    if (request.url.toString() == page.toString()) {
+                        WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                    } else WebResourceResponse(
+                        "text/plain", "UTF-8", 404, "Not Found", emptyMap(), "".byteInputStream(),
+                    )
+                },
+            )
+        }
+
+        compose.waitUntil(15_000) { result.value != null }
+        assertEquals(listOf(page.resolve("clip.mp4")) to page, result.value)
+    }
+
     private fun waitForPage(title: String) {
         val scan = hasText(compose.activity.getString(R.string.web_session_scan)) and isEnabled()
         compose.waitUntil(15_000) {

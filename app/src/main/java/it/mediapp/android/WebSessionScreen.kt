@@ -95,6 +95,7 @@ internal fun WebSessionScreen(
     onCandidates: (List<HttpUrl>, String?, HttpUrl) -> Unit,
     modifier: Modifier = Modifier,
     fallbackMessage: Int? = null,
+    scanOnOpen: Boolean = false,
     savedPage: Bundle? = null,
     onSavePage: (Bundle) -> Unit = {},
     fixtureResponse: ((WebResourceRequest) -> WebResourceResponse?)? = null,
@@ -148,6 +149,20 @@ internal fun WebSessionScreen(
             }
         }
 
+        val scanPage = {
+            state.scan { urls, title, sourcePage ->
+                state.savePage()?.let(onSavePage)
+                latestCandidates(urls, title, sourcePage)
+            }
+        }
+        var automaticallyScanned by remember { mutableStateOf(false) }
+        LaunchedEffect(scanOnOpen, state.ready) {
+            if (scanOnOpen && state.ready && !automaticallyScanned) {
+                automaticallyScanned = true
+                scanPage()
+            }
+        }
+
         Column(modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -174,12 +189,7 @@ internal fun WebSessionScreen(
             }
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Button(
-                    onClick = {
-                        state.scan { urls, title, sourcePage ->
-                            state.savePage()?.let(onSavePage)
-                            latestCandidates(urls, title, sourcePage)
-                        }
-                    },
+                    onClick = scanPage,
                     enabled = state.ready && activeScan == null,
                 ) {
                     Text(stringResource(R.string.web_session_scan))

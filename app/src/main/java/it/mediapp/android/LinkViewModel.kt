@@ -26,9 +26,10 @@ internal class LinkState(
     val playbackSource: HttpUrl? = null,
     val webSourcePage: HttpUrl? = null,
     val initialWebPage: HttpUrl? = null,
+    private val legacyLibraryUrl: String? = null,
 ) {
     val libraryUrl: String
-        get() = webSourcePage?.toString() ?: input
+        get() = legacyLibraryUrl ?: webSourcePage?.toString() ?: input
 
     val webFallbackPage: HttpUrl?
         get() = initialWebPage ?: when (error) {
@@ -113,6 +114,11 @@ internal class LinkViewModel(
 
     private suspend fun resolveCandidate(url: HttpUrl, state: LinkState): LinkState {
         val result = directResolver.resolve(url).toState(state.input, url)
+        val legacyLibraryUrl = result.video?.let { video ->
+            legacyLandingEntry(state)?.takeIf { entry ->
+                entry.resumeSource == PlaybackBookmarkKey(url, video.format).storageKey()
+            }?.url
+        }
         return LinkState(
             state.input,
             video = result.video,
@@ -121,6 +127,7 @@ internal class LinkViewModel(
             title = state.title,
             playbackSource = result.playbackSource,
             webSourcePage = state.webSourcePage,
+            legacyLibraryUrl = legacyLibraryUrl,
             retryUrl = state.retryUrl?.takeIf { it == url && result.error == LinkError.Network },
         )
     }
@@ -144,9 +151,17 @@ internal class LinkViewModel(
     }
 
     private fun preferredCandidate(state: LinkState): HttpUrl? {
-        val savedSource = library?.entry(state.libraryUrl)?.resumeSource?.substringBefore(':')
+        val entry = library?.entry(state.libraryUrl) ?: legacyLandingEntry(state)
+        val savedSource = entry?.resumeSource?.substringBefore(':')
         return state.candidates.singleOrNull()
             ?: savedSource?.let { hash -> state.candidates.firstOrNull { fingerprint(it) == hash } }
+    }
+
+    // Older builds keyed playback by the landing URL and did not retain the detail URL.
+    private fun legacyLandingEntry(state: LinkState): LibraryEntry? {
+        val store = library ?: return null
+        if (state.input == state.libraryUrl || store.entry(state.libraryUrl) != null) return null
+        return store.entry(state.input)
     }
 
     private fun fingerprint(source: HttpUrl): String =
