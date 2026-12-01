@@ -19,6 +19,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.jsoup.Jsoup
 
 internal fun publicSearchProviders(client: OkHttpClient): List<SearchProvider> =
     listOf(CommonsSearchProvider(client), ArchiveSearchProvider(client))
@@ -85,22 +86,35 @@ private class CommonsSearchProvider(private val client: OkHttpClient) : SearchPr
     }
 }
 
-private class ArchiveSearchProvider(private val client: OkHttpClient) : SearchProvider {
+private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogProvider {
     override fun supports(source: HttpUrl): Boolean = MediaUrlPolicy.sameOrigin(archiveOrigin, source)
 
     override fun searchScope(source: HttpUrl): HttpUrl = archiveOrigin
 
-    override suspend fun search(source: HttpUrl, query: String): List<SearchResult> {
+    override fun supportsCatalog(source: HttpUrl): Boolean =
+        supports(source) && source.query == null &&
+            source.encodedPath.trimEnd('/') in setOf("", "/details/prelinger")
+
+    override suspend fun browse(source: HttpUrl): List<SearchResult> = fetchVideos(null)
+
+    override suspend fun search(source: HttpUrl, query: String): List<SearchResult> = fetchVideos(query)
+
+    private suspend fun fetchVideos(query: String?): List<SearchResult> {
+        val filter = "mediatype:movies AND NOT access-restricted-item:true AND collection:prelinger AND licenseurl:*"
         val url = archiveOrigin.newBuilder()
             .addPathSegment("advancedsearch.php")
-            .addQueryParameter(
-                "q", "mediatype:movies AND NOT access-restricted-item:true AND collection:prelinger AND licenseurl:* " +
-                    "AND title:(${query.quotedSearchPhrase()})",
-            )
+            .addQueryParameter("q", query?.let { "$filter AND title:(${it.quotedSearchPhrase()})" } ?: filter)
             .addQueryParameter("fl[]", "identifier")
             .addQueryParameter("fl[]", "title")
             .addQueryParameter("fl[]", "licenseurl")
             .addQueryParameter("fl[]", "access-restricted-item")
+            .apply {
+                if (query == null) {
+                    addQueryParameter("fl[]", "description")
+                    addQueryParameter("fl[]", "year")
+                    addQueryParameter("sort[]", "downloads desc")
+                }
+            }
             .addQueryParameter("rows", MAX_RESULTS_PER_SEARCH_SOURCE.toString())
             .addQueryParameter("page", "1")
             .addQueryParameter("output", "json")
@@ -111,13 +125,13 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : SearchPr
         }
         val documents = response.objectValue("response")?.arrayValue("docs") ?: throw SearchIncompatibleException()
         return documents.asSequence()
-            .mapNotNull { it.asObject()?.let(::toVideoResult) }
+            .mapNotNull { it.asObject()?.let { document -> toVideoResult(document, query == null) } }
             .distinctBy(SearchResult::pageUrl)
             .take(MAX_RESULTS_PER_SEARCH_SOURCE)
             .toList()
     }
 
-    private fun toVideoResult(document: JsonObject): SearchResult? {
+    private fun toVideoResult(document: JsonObject, includeDetails: Boolean): SearchResult? {
         val restricted = document["access-restricted-item"]
         if (restricted != null && restricted.asJsonBoolean() != false &&
             !document.stringValue("access-restricted-item").equals("false", ignoreCase = true)
@@ -130,7 +144,14 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : SearchPr
         val identifier = document.stringValue("identifier")?.takeIf(archiveIdentifier::matches) ?: return null
         val title = sanitizeWebPageTitle(document.stringValue("title")) ?: return null
         val pageUrl = archiveOrigin.newBuilder().addPathSegment("details").addPathSegment(identifier).build()
-        return SearchResult(title, pageUrl)
+        if (!includeDetails) return SearchResult(title, pageUrl)
+        val description = document.stringValue("description")?.let {
+            Jsoup.parseBodyFragment(it.take(4096)).text().take(1000).takeIf(String::isNotBlank)
+        }
+        val year = (document["year"]?.asJsonInteger() ?: document.stringValue("year")?.toIntOrNull())
+            ?.takeIf { it in 1800..2200 }
+        val poster = archiveOrigin.newBuilder().addPathSegments("services/img").addPathSegment(identifier).build()
+        return SearchResult(title, pageUrl, description, year, poster)
     }
 }
 

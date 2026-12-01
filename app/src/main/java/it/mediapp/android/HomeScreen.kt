@@ -94,6 +94,9 @@ internal fun HomeScreen(
     onCancelSearch: () -> Unit = {},
     onBrowseLink: (String) -> Unit = onOpenLink,
     onSetSourceEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    canBrowseCatalog: (SavedSource) -> Boolean = { false },
+    onBrowseCatalog: (SavedSource) -> Unit = {},
+    artworkClient: okhttp3.OkHttpClient? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by rememberSaveable { mutableStateOf("") }
@@ -255,6 +258,7 @@ internal fun HomeScreen(
                         HomeTab.Search -> remoteSearchItems(
                             remoteQuery, { remoteQuery = it }, searchState, hasEnabledSources,
                             submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
+                            artworkClient, onBrowseCatalog,
                         )
                         HomeTab.Sources -> {
                             item { LinkEntryCard(linkInput, { linkInput = it }, openInput, pasteLink) {
@@ -363,6 +367,16 @@ internal fun HomeScreen(
                                 extraAction = {
                                     if (resolution != null) {
                                         Text(scanStatus(resolution), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (canBrowseCatalog(source)) {
+                                        TextButton(onClick = {
+                                            onBrowseCatalog(source)
+                                            changeTab(HomeTab.Search)
+                                        }) { Text(stringResource(R.string.search_catalog_browse)) }
+                                    } else if (source.enabled) {
+                                        TextButton(onClick = { onBrowseLink(source.url) }) {
+                                            Text(stringResource(R.string.web_session_open_site))
+                                        }
                                     }
                                     TextButton(onClick = { onSetSourceEnabled(source.url, !source.enabled) }) {
                                         Text(stringResource(if (source.enabled) R.string.hub_disable else R.string.hub_enable))

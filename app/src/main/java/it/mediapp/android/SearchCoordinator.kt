@@ -25,7 +25,18 @@ internal interface SearchProvider {
     suspend fun search(source: HttpUrl, query: String): List<SearchResult>
 }
 
-internal data class SearchResult(val title: String, val pageUrl: HttpUrl)
+internal interface CatalogProvider : SearchProvider {
+    fun supportsCatalog(source: HttpUrl): Boolean
+    suspend fun browse(source: HttpUrl): List<SearchResult>
+}
+
+internal data class SearchResult(
+    val title: String,
+    val pageUrl: HttpUrl,
+    val description: String? = null,
+    val year: Int? = null,
+    val posterUrl: HttpUrl? = null,
+)
 
 internal enum class SearchSourceStatus {
     Found, Empty, Unsupported, Invalid, Timeout, NetworkError, Incompatible,
@@ -47,6 +58,25 @@ internal class SearchIncompatibleException : IOException()
 internal class SearchCoordinator(private val providers: List<SearchProvider>) {
     private val permits = Semaphore(3)
 
+    fun canBrowse(source: SavedSource): Boolean =
+        source.enabled && catalogProvider(source) != null
+
+    suspend fun browse(source: SavedSource): SearchReport {
+        val (provider, url) = catalogProvider(source)
+            ?: return SearchReport(emptyList(), listOf(SearchSourceReport(source, SearchSourceStatus.Unsupported)))
+        if (!source.enabled) {
+            return SearchReport(emptyList(), listOf(SearchSourceReport(source, SearchSourceStatus.Unsupported)))
+        }
+        val answer = permits.withPermit { queryProvider { provider.browse(url) } }
+        return SearchReport(answer.results, listOf(SearchSourceReport(source, answer.status, answer.results.size)))
+    }
+
+    private fun catalogProvider(source: SavedSource): Pair<CatalogProvider, HttpUrl>? {
+        val url = MediappLibrary.storableUrl(source.url)?.let(MediaUrlPolicy::parse) ?: return null
+        val provider = providers.filterIsInstance<CatalogProvider>().firstOrNull { it.supportsCatalog(url) } ?: return null
+        return provider to url
+    }
+
     suspend fun search(
         query: String,
         sources: List<SavedSource>,
@@ -65,7 +95,7 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
                 else -> {
                     val scope = provider.searchScope(url)
                     requests.getOrPut(provider to scope) {
-                        async { permits.withPermit { queryProvider(provider, scope, text) } }
+                        async { permits.withPermit { queryProvider { provider.search(scope, text) } } }
                     }
                 }
             }
@@ -101,10 +131,10 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
         SourceAnswer(SearchSourceStatus.NetworkError)
     }
 
-    private suspend fun queryProvider(provider: SearchProvider, scope: HttpUrl, text: String): SourceAnswer =
+    private suspend fun queryProvider(fetch: suspend () -> List<SearchResult>): SourceAnswer =
         try {
             withTimeoutOrNull(12_000) {
-                val results = provider.search(scope, text).asSequence()
+                val results = fetch().asSequence()
                     .filter { MediaUrlPolicy.allows(it.pageUrl) }
                     .mapNotNull { result ->
                         sanitizeWebPageTitle(result.title)?.let { result.copy(title = it) }

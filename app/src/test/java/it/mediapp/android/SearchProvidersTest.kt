@@ -13,6 +13,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchProvidersTest {
@@ -72,6 +73,39 @@ class SearchProvidersTest {
                 "AND title:(\"travel\\\" OR *:*\")",
             requestUrl.get().queryParameter("q"),
         )
+    }
+
+    @Test fun browsesOnlyTheCuratedCollectionAndShowsLicensedMetadata() = runBlocking {
+        val requestUrl = AtomicReference<HttpUrl>()
+        val client = apiResponse(200, """
+            {"responseHeader":{"status":0},"response":{"docs":[
+                {"identifier":"AboutBan1935","title":"About Bananas","description":"Intro <b>video</b>",
+                 "year":1935,"licenseurl":"http://creativecommons.org/licenses/publicdomain/"},
+                {"identifier":"locked","title":"Locked","licenseurl":"https://creativecommons.org/licenses/by/4.0/",
+                 "access-restricted-item":"true"},
+                {"identifier":"unknown","title":"Unknown"}
+            ]}}
+        """.trimIndent(), requestUrl::set)
+        val coordinator = SearchCoordinator(publicSearchProviders(client))
+        val source = SavedSource("https://archive.org/details/prelinger")
+
+        assertTrue(coordinator.canBrowse(source))
+        assertFalse(coordinator.canBrowse(source.copy(enabled = false)))
+        assertFalse(coordinator.canBrowse(SavedSource("https://archive.org/details/unrelated")))
+        val report = coordinator.browse(source)
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(
+            SearchResult(
+                "About Bananas",
+                "https://archive.org/details/AboutBan1935".toHttpUrl(),
+                "Intro video",
+                1935,
+                "https://archive.org/services/img/AboutBan1935".toHttpUrl(),
+            ),
+            report.results.single(),
+        )
+        assertEquals("downloads desc", requestUrl.get().queryParameter("sort[]"))
+        assertFalse(requestUrl.get().queryParameter("q").orEmpty().contains("title:"))
     }
 
     @Test fun incompatibleResponsesAreDistinctFromNetworkFailures() = runBlocking {

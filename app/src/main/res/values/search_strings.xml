@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_query">Cerca film, serie o video</string>
+    <string name="search_catalog_browse">Sfoglia catalogo</string>
+    <string name="search_catalog_refresh">Aggiorna catalogo</string>
+    <string name="search_catalog_loading">Caricamento del catalogo…</string>
+    <string name="search_catalog_empty">Nessun video disponibile nel catalogo</string>
+    <string name="search_catalog_year">Anno %1$d</string>
+    <string name="search_catalog_no_description">Trama non disponibile</string>
+    <string name="search_catalog_play">Play</string>
+    <string name="search_catalog_close">Chiudi</string>
+    <plurals name="search_catalog_results">
+        <item quantity="one">%1$d video nel catalogo</item>
+        <item quantity="other">%1$d video nel catalogo</item>
+    </plurals>
     <string name="search_submit">Cerca nelle sorgenti</string>
     <string name="search_requires_source">Aggiungi una sorgente compatibile dalla scheda Sorgenti.</string>
     <string name="search_query_too_long">Usa al massimo %1$d caratteri.</string>
@@ -16,7 +28,7 @@
         <item quantity="other">%1$d risultati</item>
     </plurals>
     <string name="search_source_empty">Nessun risultato</string>
-    <string name="search_source_unsupported">Ricerca per titolo non disponibile per questa sorgente</string>
+    <string name="search_source_unsupported">Manca un adattatore per la ricerca su questa sorgente. Puoi provare Apri sito dalla scheda Sorgenti.</string>
     <string name="search_source_invalid">Indirizzo della sorgente non valido</string>
     <string name="search_source_timeout">Tempo di attesa scaduto</string>
     <string name="search_source_network_error">Errore di rete</string>

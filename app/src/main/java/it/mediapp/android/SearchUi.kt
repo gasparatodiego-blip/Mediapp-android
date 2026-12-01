@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -18,6 +19,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -31,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import okhttp3.OkHttpClient
 
 internal fun LazyListScope.remoteSearchItems(
     input: String,
@@ -43,15 +49,25 @@ internal fun LazyListScope.remoteSearchItems(
     onToggleSaved: (String, String?) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
     onCancelSearch: () -> Unit,
+    artworkClient: OkHttpClient? = null,
+    onReloadCatalog: (SavedSource) -> Unit = {},
 ) {
     item(key = "remote-search-input") {
         RemoteSearchInput(input, onInputChange, state, hasSources, onSubmit)
+    }
+    state.catalog?.let { source ->
+        item(key = "catalog-reload") {
+            OutlinedButton(onClick = { onReloadCatalog(source) }, enabled = !state.running) {
+                Text(stringResource(R.string.search_catalog_refresh))
+            }
+        }
     }
     if (state.running) {
         item(key = "remote-search-progress") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    stringResource(R.string.search_running, state.query),
+                    if (state.catalog != null) stringResource(R.string.search_catalog_loading)
+                    else stringResource(R.string.search_running, state.query),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -63,8 +79,12 @@ internal fun LazyListScope.remoteSearchItems(
         if (!state.running || report.results.isNotEmpty()) item(key = "remote-search-summary") {
             val count = report.results.size
             Text(
-                if (count == 0) stringResource(R.string.search_no_results, state.query)
-                else pluralStringResource(R.plurals.search_results, count, count, state.query),
+                when {
+                    state.catalog != null && count == 0 -> stringResource(R.string.search_catalog_empty)
+                    state.catalog != null -> pluralStringResource(R.plurals.search_catalog_results, count, count)
+                    count == 0 -> stringResource(R.string.search_no_results, state.query)
+                    else -> pluralStringResource(R.plurals.search_results, count, count, state.query)
+                },
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics {
                     heading()
@@ -76,7 +96,8 @@ internal fun LazyListScope.remoteSearchItems(
             val url = result.pageUrl.toString()
             SearchResultCard(
                 result, onOpen, library.firstOrNull { it.url == url },
-                onToggleSaved, onToggleFavorite,
+                onToggleSaved, onToggleFavorite, showCatalogDetails = state.catalog != null,
+                artworkClient = artworkClient,
             )
         }
         if (report.sources.isNotEmpty()) {
@@ -134,15 +155,24 @@ private fun SearchResultCard(
     entry: LibraryEntry?,
     onToggleSaved: (String, String?) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
+    showCatalogDetails: Boolean,
+    artworkClient: OkHttpClient?,
 ) {
     val url = result.pageUrl.toString()
+    var detailsOpen by rememberSaveable { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth().testTag("remote-search-result:$url")) {
         Column(
             modifier = Modifier.fillMaxWidth()
-                .clickable(role = Role.Button, onClick = { onOpen(url) })
+                .clickable(role = Role.Button, onClick = {
+                    if (showCatalogDetails) detailsOpen = true else onOpen(url)
+                })
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val poster = result.posterUrl
+            if (showCatalogDetails && poster != null && artworkClient != null) {
+                CatalogPoster(artworkClient, poster)
+            }
             Text(
                 result.title,
                 maxLines = 3,
@@ -174,6 +204,33 @@ private fun SearchResultCard(
                 }
             }
         }
+    }
+    if (showCatalogDetails && detailsOpen) {
+        AlertDialog(
+            onDismissRequest = { detailsOpen = false },
+            title = { Text(result.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    result.year?.let { Text(stringResource(R.string.search_catalog_year, it)) }
+                    Text(
+                        result.description ?: stringResource(R.string.search_catalog_no_description),
+                        maxLines = 12,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    detailsOpen = false
+                    onOpen(url)
+                }) { Text(stringResource(R.string.search_catalog_play)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { detailsOpen = false }) {
+                    Text(stringResource(R.string.search_catalog_close))
+                }
+            },
+        )
     }
 }
 
