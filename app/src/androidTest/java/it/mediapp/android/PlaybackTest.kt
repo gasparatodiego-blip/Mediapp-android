@@ -4,6 +4,10 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -164,7 +168,11 @@ class PlaybackTest {
     private fun label(id: Int): String = compose.activity.getString(id)
 
     private fun enterLink(url: String) {
+        compose.onNode(
+            hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_sources)),
+        ).performClick()
         compose.onNodeWithText(label(R.string.video_url)).performTextInput(url)
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(hasText(label(R.string.analyze)))
         compose.onNodeWithText(label(R.string.analyze)).performClick()
     }
 

@@ -149,6 +149,15 @@ private fun SearchResultCard(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium,
             )
+            val provider = when (result.pageUrl.host) {
+                "commons.wikimedia.org" -> R.string.search_wikimedia_commons
+                "archive.org" -> R.string.search_internet_archive
+                else -> null
+            }
+            if (provider != null) {
+                Text(stringResource(provider), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge)
+            }
             Text(
                 result.pageUrl.host,
                 style = MaterialTheme.typography.bodyMedium,

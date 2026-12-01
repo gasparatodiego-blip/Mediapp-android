@@ -74,6 +74,7 @@ class CatalogJourneyTest {
         val field = hasSetTextAction() and hasText(label(R.string.search_query))
         content.performScrollToNode(field)
         compose.onNode(field).performTextInput("film")
+        compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_search))).performClick()
         content.performScrollToNode(hasText(label(R.string.search_submit)))
         compose.onNodeWithText(label(R.string.search_submit)).performClick()
         compose.waitUntil(10_000) {
@@ -102,12 +103,14 @@ class CatalogJourneyTest {
         compose.onNodeWithText(label(R.string.return_home)).performScrollTo().performClick()
 
         compose.runOnIdle { revision++ }
-        for (section in listOf(R.string.home_tab_library, R.string.home_tab_favorites, R.string.home_tab_history)) {
+        for (section in listOf(R.string.home_tab_favorites, R.string.home_tab_library)) {
             compose.onNode(hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(section)))
                 .performClick()
             content.performScrollToNode(hasText(TITLE))
             compose.onNodeWithText(TITLE).assertExists()
         }
+        content.performScrollToNode(hasText(label(R.string.home_tab_history)))
+        compose.onNodeWithText(label(R.string.home_tab_history)).performClick()
         content.performScrollToNode(hasText(label(R.string.home_resume)))
         compose.onNodeWithText(label(R.string.home_resume)).performClick()
         compose.waitUntil(8_000) {

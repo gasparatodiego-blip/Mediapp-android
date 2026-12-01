@@ -15,9 +15,11 @@ internal data class LibraryEntry(
     val watched: Boolean = false,
     val resumeSource: String? = null,
     val positionMs: Long = 0,
+    val lastViewedAtMs: Long = 0,
+    val durationMs: Long = 0,
 )
 
-internal data class SavedSource(val url: String)
+internal data class SavedSource(val url: String, val enabled: Boolean = true)
 
 internal class MediappLibrary(
     read: (String) -> String?,
@@ -31,15 +33,17 @@ internal class MediappLibrary(
     )
 
     private val libraryEntries = MutableStateFlow(
-        (read(ENTRIES_KEY)?.lineSequence()?.mapNotNull(::parseEntry)
+        (read(ENTRIES_KEY)?.lineSequence()?.mapNotNull(::parseCurrentEntry)
+            ?: read(PREVIOUS_ENTRIES_KEY)?.lineSequence()?.mapNotNull(::parseEntry)
             ?: read(LEGACY_ENTRIES_KEY).orEmpty().lineSequence().mapNotNull(::parseLegacyEntry))
             .distinctBy(LibraryEntry::url).toList(),
     )
     val entries = libraryEntries.asStateFlow()
 
     private val savedSources = MutableStateFlow(
-        read(SOURCES_KEY).orEmpty().lineSequence().mapNotNull(::storableUrl)
-            .distinct().take(MAX_SAVED_SOURCES).map(::SavedSource).toList(),
+        read(SOURCES_KEY).orEmpty().lineSequence().mapNotNull { line ->
+            storableUrl(line.substringBefore('\t'))?.let { SavedSource(it, !line.endsWith("\t0")) }
+        }.distinctBy(SavedSource::url).take(MAX_SAVED_SOURCES).toList(),
     )
     val sources = savedSources.asStateFlow()
 
@@ -57,6 +61,8 @@ internal class MediappLibrary(
         val entry = previous.copy(
             title = sanitizeWebPageTitle(title) ?: previous.title,
             watched = true,
+            lastViewedAtMs = System.currentTimeMillis(),
+            durationMs = if (keepPosition) previous.durationMs else 0,
             resumeSource = previous.resumeSource.takeIf { keepPosition },
             positionMs = if (keepPosition) previous.positionMs else 0,
         )
@@ -74,11 +80,11 @@ internal class MediappLibrary(
     }
 
     @Synchronized
-    fun updateResume(url: String, source: String, positionMs: Long) = updateEntry(url) {
+    fun updateResume(url: String, source: String, positionMs: Long, durationMs: Long = 0) = updateEntry(url) {
         when {
             !it.watched -> it
-            positionMs > 0 -> it.copy(resumeSource = source, positionMs = positionMs)
-            it.resumeSource == source -> it.copy(resumeSource = null, positionMs = 0)
+            positionMs > 0 -> it.copy(resumeSource = source, positionMs = positionMs, durationMs = durationMs)
+            it.resumeSource == source -> it.copy(resumeSource = null, positionMs = 0, durationMs = 0)
             else -> it
         }
     }
@@ -104,6 +110,12 @@ internal class MediappLibrary(
     }
 
     @Synchronized
+    fun setSourceEnabled(url: String, enabled: Boolean) {
+        val canonical = storableUrl(url) ?: return
+        saveSources(sources.value.map { if (it.url == canonical) it.copy(enabled = enabled) else it })
+    }
+
+    @Synchronized
     fun removeSource(url: String) {
         val canonical = storableUrl(url) ?: return
         saveSources(savedSources.value.filterNot { it.url == canonical })
@@ -117,6 +129,7 @@ internal class MediappLibrary(
         write(ENTRIES_KEY, updated.joinToString("\n") { entry ->
             listOf(
                 entry.url, marker(entry.favorite), marker(entry.saved), marker(entry.watched),
+                entry.lastViewedAtMs.toString(), entry.durationMs.toString(),
                 entry.resumeSource.orEmpty(), entry.positionMs.toString(), entry.title.orEmpty(),
             ).joinToString("\t")
         })
@@ -125,12 +138,13 @@ internal class MediappLibrary(
 
     private fun saveSources(updated: List<SavedSource>) {
         if (savedSources.value == updated) return
-        write(SOURCES_KEY, updated.joinToString("\n", transform = SavedSource::url))
+        write(SOURCES_KEY, updated.joinToString("\n") { if (it.enabled) it.url else "${it.url}\t0" })
         savedSources.value = updated
     }
 
     companion object {
-        private const val ENTRIES_KEY = "entries_v2"
+        private const val ENTRIES_KEY = "entries_v3"
+        private const val PREVIOUS_ENTRIES_KEY = "entries_v2"
         private const val LEGACY_ENTRIES_KEY = "entries_v1"
         private const val SOURCES_KEY = "sources_v1"
         private const val MAX_ENTRIES = 50
@@ -151,6 +165,16 @@ internal class MediappLibrary(
             return LibraryEntry(
                 url, sanitizeWebPageTitle(parts[6]), parts[1] == "1", parts[2] == "1", watched,
                 source.takeIf { position > 0 }, position,
+            )
+        }
+
+        private fun parseCurrentEntry(line: String): LibraryEntry? {
+            val parts = line.split('\t', limit = 9)
+            if (parts.size != 9) return null
+            val entry = parseEntry((parts.take(4) + parts.drop(6)).joinToString("\t")) ?: return null
+            return entry.copy(
+                lastViewedAtMs = parts[4].toLongOrNull()?.takeIf { it > 0 && entry.watched } ?: 0,
+                durationMs = parts[5].toLongOrNull()?.takeIf { it > entry.positionMs && entry.positionMs > 0 } ?: 0,
             )
         }
 
