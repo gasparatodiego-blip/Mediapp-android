@@ -40,17 +40,13 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         if (first is CatalogEntryPoint.Feed) return first.entries
         val (localFeeds, externalFeeds) = (first as CatalogEntryPoint.Website).feeds
             .partition { MediaUrlPolicy.sameOrigin(source, it) }
-        if (localFeeds.isEmpty()) {
-            externalFeeds.firstOrNull()?.let { throw ExternalCatalogFeedException(it) }
-            throw SearchUnsupportedException()
-        }
-
         var validFeed = false
         var lastFailure: IOException? = null
-        for (feed in localFeeds.take(2)) {
+        val externalFeed = externalFeeds.firstOrNull()
+        for (feed in localFeeds.take(2) + listOfNotNull(externalFeed)) {
             val entries = try {
-                client.readCatalogResponse(feed, RSS_MIME, origin) { response ->
-                    response.checkCatalogResponse(source)
+                client.readCatalogResponse(feed, RSS_MIME, FixedRedirectOrigin(feed)) { response ->
+                    response.checkCatalogResponse(feed)
                     response.rssEntries()
                 }
             } catch (failure: IOException) {
@@ -61,6 +57,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             if (entries.isNotEmpty()) return entries
         }
         if (validFeed) return emptyList()
+        externalFeed?.let { throw ExternalCatalogFeedException(it) }
         throw lastFailure ?: SearchUnsupportedException()
     }
 
@@ -102,18 +99,35 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         val page = childNamed("link")?.text()?.let { MediaUrlPolicy.resolveReference(feedUrl, it) }
             ?.takeIf { MediaUrlPolicy.sameOrigin(feedUrl, it) }
         val destination = video ?: page ?: return null
-        val poster = childNamed("media:thumbnail")?.attr("url")?.takeIf(String::isNotBlank)
-            ?: enclosures.firstOrNull { it.attr("type").startsWith("image/", ignoreCase = true) }?.attr("url")
-        val description = childNamed("description")?.text()
+        val summary = childNamed("description")?.text()
+        val poster = sequenceOf(
+            childNamed("media:thumbnail")?.attr("url"),
+            enclosures.firstOrNull { it.attr("type").startsWith("image/", ignoreCase = true) }?.attr("url"),
+        ).filterNotNull().filter(String::isNotBlank)
+            .firstNotNullOfOrNull { MediaUrlPolicy.resolveReference(feedUrl, it) }
+            ?: sequenceOf(summary, childNamed("content:encoded")?.text()).filterNotNull()
+                .firstNotNullOfOrNull { html -> feedImage(html, feedUrl) }
+        val description = summary
             ?.let { Jsoup.parseBodyFragment(it.take(4096)).text().take(1000).takeIf(String::isNotBlank) }
         return SearchResult(
             title, destination, description,
-            posterUrl = poster?.let { MediaUrlPolicy.resolveReference(feedUrl, it) },
+            posterUrl = poster,
             directVideo = video != null, webPage = video == null,
         )
     }
 
     private fun Element.childNamed(name: String): Element? = children().firstOrNull { it.normalName() == name }
+
+    private fun feedImage(html: String, feedUrl: HttpUrl): HttpUrl? =
+        Jsoup.parseBodyFragment(html.take(32_768)).select("img[src]").asSequence()
+            .filter { image ->
+                listOf("width", "height").none { dimension ->
+                    image.attr(dimension).toIntOrNull()?.let { it <= 2 } == true
+                }
+            }
+            .map { it.attr("src").trim() }
+            .filter(String::isNotEmpty)
+            .firstNotNullOfOrNull { MediaUrlPolicy.resolveReference(feedUrl, it) }
 
     private sealed interface CatalogEntryPoint {
         data class Feed(val entries: List<SearchResult>) : CatalogEntryPoint

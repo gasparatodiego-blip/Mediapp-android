@@ -56,28 +56,50 @@ class RssCatalogProviderTest {
         assertTrue(report.results.isEmpty())
     }
 
-    @Test fun reportsAnExternalFeedAndReadsItOnlyWhenConfiguredSeparately() = runBlocking {
+    @Test fun attributesTheDeclaredExternalFeedAndItsPostersToTheSavedWebsite() = runBlocking {
         val requests = mutableListOf<String>()
         val feed = "https://catalog.example/feed/"
         val client = fixture(requests) { path ->
             if (path == "/") """<head>
                 <link rel="alternate" type="application/rss+xml" href="$feed">
                 </head>""" to "text/html"
-            else """<rss version="2.0"><channel>
-                <item><title>Film di prova</title><link>/video/1</link></item>
+            else """<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+                <item><title>Film di prova</title><link>/video/1</link>
+                  <description><![CDATA[<img src="/tracking.gif" width="1"><img src="/poster.jpg"> Trama]]></description>
+                </item>
+                <item><title>Secondo film</title><link>/video/2</link>
+                  <content:encoded><![CDATA[<img src="https://images.example/second.jpg">]]></content:encoded>
+                </item>
+                <item><title>Pagina di terzi</title><link>https://unrelated.example/video</link></item>
                 </channel></rss>""" to "application/rss+xml"
         }
         val coordinator = SearchCoordinator(publicSearchProviders(client))
         val original = coordinator.browse(source)
-        assertEquals(SearchSourceStatus.ExternalFeed, original.sources.single().status)
-        assertEquals(feed, original.sources.single().externalFeed.toString())
-        assertTrue(original.results.isEmpty())
-        assertEquals(listOf(source.url), requests)
-
-        val catalog = coordinator.browse(SavedSource(feed))
-        assertEquals(SearchSourceStatus.Found, catalog.sources.single().status)
-        assertEquals(listOf("https://catalog.example/video/1"), catalog.results.map { it.pageUrl.toString() })
+        assertEquals(SearchSourceReport(source, SearchSourceStatus.Found, 2), original.sources.single())
+        assertEquals(listOf("https://catalog.example/video/1", "https://catalog.example/video/2"),
+            original.results.map { it.pageUrl.toString() })
+        assertEquals(listOf("https://catalog.example/poster.jpg", "https://images.example/second.jpg"),
+            original.results.map { it.posterUrl.toString() })
+        assertEquals("Trama", original.results.first().description)
         assertEquals(listOf(source.url, feed), requests)
+    }
+
+    @Test fun rejectsAnExternalFeedThatRedirectsOutsideItsDeclaredOrigin() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+            if (request.url.host == "publisher.example") {
+                response.body("""<head><link rel="alternate" type="application/rss+xml"
+                    href="https://catalog.example/feed/"></head>""".toResponseBody("text/html".toMediaType())).build()
+            } else {
+                assertEquals(request.url, request.tag(FixedRedirectOrigin::class.java)?.url)
+                response.request(request.newBuilder().url("https://elsewhere.example/feed/").build())
+                    .body("<rss><channel/></rss>".toResponseBody("application/rss+xml".toMediaType())).build()
+            }
+        }.build()
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(source)
+        assertEquals(SearchSourceStatus.ExternalFeed, report.sources.single().status)
+        assertTrue(report.results.isEmpty())
     }
 
     @Test fun rejectsFeedsWithDoctypeWithoutRequestingAnExternalResource() = runBlocking {
