@@ -116,6 +116,7 @@ internal fun MediappScreen(
     shareRevision: Int = 0,
 ) {
     val library = requireNotNull(model.library)
+    val sourceImporter = remember(client) { SourceListImporter(client) }
     MaterialTheme(
         colorScheme = MediaHubColors,
     ) {
@@ -200,6 +201,14 @@ internal fun MediappScreen(
                         onAddSource = { url ->
                             library.addSource(url).also { added ->
                                 if (added) {
+                                    scanRequested = false
+                                    searchModel.resetResults()
+                                }
+                            }
+                        },
+                        onImportSources = { url ->
+                            sourceImporter.importList(url, library).also { result ->
+                                if (result is SourceImportResult.Imported && result.result.added > 0) {
                                     scanRequested = false
                                     searchModel.resetResults()
                                 }

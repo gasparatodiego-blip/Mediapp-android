@@ -15,6 +15,8 @@ Per provare il rilevamento statico usa le fixture [HTML di MDN](https://mdn.gith
 
 ## Cataloghi
 
+Per aggiungere più fonti, incolla nella scheda **Sorgenti** l'URL HTTPS della lista di testo e tocca **Importa lista da URL**. Il formato, disponibile anche tramite i link raw di Pastebin, prevede un indirizzo per riga. L'importazione aggiunge le fonti entro il limite della libreria e mostra quante righe sono state ignorate. Ogni canale viene poi aperto o cercato con il supporto disponibile per quella fonte.
+
 In **Sorgenti**, aggiungi `https://archive.org/details/prelinger` e tocca **Sfoglia catalogo**. Apri **About Bananas** e tocca **Play** per provare un film dichiarato di pubblico dominio da Internet Archive.
 
 Per un catalogo del quale disponi delle autorizzazioni, aggiungi l'URL HTTPS del suo feed con percorso `.json`. Mediapp supporta JSON Feed 1.0 e 1.1 con allegati video dichiarati. Un allegato può avere tipo `video/mp4`, `application/vnd.apple.mpegurl`, `application/x-mpegurl` o `application/dash+xml`. Usa un URL HTTPS del contenuto e compila il titolo dell'item. Per una serie aggiungi lo stesso oggetto `_mediapp.series` a ogni episodio con i relativi numeri di stagione ed episodio.

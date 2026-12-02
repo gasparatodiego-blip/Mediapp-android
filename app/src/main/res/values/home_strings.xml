@@ -11,6 +11,12 @@
     <string name="home_sources_title">Sorgenti &amp; Aggiungi</string>
     <string name="home_see_all">Vedi tutto</string>
     <string name="home_source_added">Sorgente aggiunta.</string>
+    <string name="home_import_sources">Importa lista da URL</string>
+    <string name="home_import_sources_loading">Caricamento della lista…</string>
+    <string name="home_import_sources_invalid_url">Inserisci un indirizzo HTTPS valido per la lista.</string>
+    <string name="home_import_sources_invalid_list">Usa una lista di testo con un indirizzo per riga, fino a 64 KB.</string>
+    <string name="home_import_sources_unavailable">Impossibile scaricare la lista. Verifica l’indirizzo o riprova.</string>
+    <string name="home_import_sources_result">Aggiunte %1$d · Duplicati %2$d · Non valide %3$d · Oltre il limite %4$d</string>
     <string name="home_search">Cerca nella libreria</string>
     <string name="home_source_url">URL della sorgente</string>
     <string name="home_add_source">Aggiungi sorgente</string>
