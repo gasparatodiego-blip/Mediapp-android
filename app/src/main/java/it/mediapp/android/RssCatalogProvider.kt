@@ -27,19 +27,24 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         read(source).filter { it.title.contains(query, ignoreCase = true) }
 
     private suspend fun read(source: HttpUrl): List<SearchResult> {
-        val origin = FixedRedirectOrigin(source)
+        // A saved site can advertise its new public homepage through an HTTPS redirect.
+        // Keep requests for explicit feed and article URLs pinned to their original host.
+        val origin = FixedRedirectOrigin(source).takeUnless { source.encodedPath == "/" }
         val first = client.readCatalogResponse(source, ACCEPT, origin) { response ->
-            response.checkCatalogResponse(source)
+            val page = response.request.url
+            if (!MediaUrlPolicy.allows(page)) throw BlockedMediaRequest()
+            response.checkCatalogResponse(origin?.url ?: page)
             val mime = response.body?.contentType() ?: throw SearchUnsupportedException()
             when {
                 mime.isRssXml() -> CatalogEntryPoint.Feed(response.rssEntries())
-                mime.isHtml() -> CatalogEntryPoint.Website(response.declaredFeeds(mime))
+                mime.isHtml() -> CatalogEntryPoint.Website(page, response.declaredFeeds(mime))
                 else -> throw SearchUnsupportedException()
             }
         }
         if (first is CatalogEntryPoint.Feed) return first.entries
-        val (localFeeds, externalFeeds) = (first as CatalogEntryPoint.Website).feeds
-            .partition { MediaUrlPolicy.sameOrigin(source, it) }
+        val website = first as CatalogEntryPoint.Website
+        val (localFeeds, externalFeeds) = website.feeds
+            .partition { MediaUrlPolicy.sameOrigin(website.url, it) }
         var validFeed = false
         var lastFailure: IOException? = null
         val externalFeed = externalFeeds.firstOrNull()
@@ -131,7 +136,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
 
     private sealed interface CatalogEntryPoint {
         data class Feed(val entries: List<SearchResult>) : CatalogEntryPoint
-        data class Website(val feeds: List<HttpUrl>) : CatalogEntryPoint
+        data class Website(val url: HttpUrl, val feeds: List<HttpUrl>) : CatalogEntryPoint
     }
 }
 

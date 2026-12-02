@@ -338,6 +338,9 @@ internal fun HomeScreen(
                             val browsePlatforms: (@Composable () -> Unit)? = if (metadata != null) {
                                 { PlatformTiles(explorePlatform) }
                             } else null
+                            val browseDirectory: (@Composable () -> Unit)? = if (hasEnabledSources) {
+                                { HomeSourceDirectory(catalog, browseSource, onBrowseLink) { changeTab(HomeTab.Sources) } }
+                            } else null
                             homeCatalogItems(
                                 catalog, artworkClient, onRefreshHomeCatalog,
                                 onManageSources = { changeTab(HomeTab.Sources) },
@@ -345,6 +348,7 @@ internal fun HomeScreen(
                                 onSelect = { selectedTitle = it },
                                 selectedSource = visibleSourceFilter,
                                 platforms = browsePlatforms,
+                                sourceDirectory = browseDirectory,
                             )
                             val personalShelves = listOf(
                                 Triple(R.string.home_your_library, sourceContent.saved, HomeTab.Library),

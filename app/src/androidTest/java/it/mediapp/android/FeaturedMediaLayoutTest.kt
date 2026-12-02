@@ -62,7 +62,7 @@ class FeaturedMediaLayoutTest {
             }
         }
         val shelf = hasTestTag("home-source-shelf:${source.url}")
-        compose.onNodeWithText("Dal catalogo di publisher.example").assertIsDisplayed()
+        compose.onNodeWithText("Da publisher.example").assertIsDisplayed()
         compose.onNode(hasAnyAncestor(shelf) and hasText("Vedi tutto")).performClick()
         compose.onNodeWithTag("home-poster:${film.pageUrl}").assertIsDisplayed().performClick()
         compose.runOnIdle {
