@@ -68,4 +68,9 @@
     <string name="hub_enable">Attiva sorgente</string>
     <string name="hub_disable">Disattiva sorgente</string>
     <string name="hub_last_viewed">Ultima visione: %1$s</string>
+    <string name="home_catalog_films">Film e video dalle sorgenti</string>
+    <string name="home_catalog_series">Serie dalle sorgenti</string>
+    <string name="home_catalog_archive">Cinema d’archivio · Internet Archive</string>
+    <string name="home_catalog_loading">Caricamento dei cataloghi…</string>
+    <string name="home_catalog_empty">Nessun titolo dai cataloghi compatibili al momento.</string>
 </resources>

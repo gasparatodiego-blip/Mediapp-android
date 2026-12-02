@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +23,12 @@ import okhttp3.Request
 private const val MAX_POSTER_BYTES = 1_048_576L
 
 @Composable
-internal fun CatalogPoster(client: OkHttpClient, url: HttpUrl) {
+internal fun CatalogPoster(
+    client: OkHttpClient,
+    url: HttpUrl,
+    modifier: Modifier = Modifier.fillMaxWidth().height(154.dp),
+    contentScale: ContentScale = ContentScale.Fit,
+) {
     val poster by produceState<ImageBitmap?>(null, client, url) {
         value = withContext(Dispatchers.IO) { readPoster(client, url) }
     }
@@ -30,8 +36,8 @@ internal fun CatalogPoster(client: OkHttpClient, url: HttpUrl) {
         Image(
             bitmap = it,
             contentDescription = null,
-            modifier = Modifier.fillMaxWidth().height(154.dp),
-            contentScale = ContentScale.Fit,
+            modifier = modifier.testTag("catalog_poster_image"),
+            contentScale = contentScale,
         )
     }
 }

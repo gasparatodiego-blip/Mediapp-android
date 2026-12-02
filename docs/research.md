@@ -161,3 +161,7 @@ Se il modulo pubblico `videoinfo` elenca un transcode WebM VP8 o VP9 fino a 480p
 ## Importazione di liste di fonti
 
 Il formato osservato nel link fornito dall'utente è testo semplice UTF-8 con un indirizzo HTTPS per riga. Mediapp applica il limite di 64 KiB, vincola i redirect all'origine della lista e riusa la convalida della libreria per ogni indirizzo. L'importazione è manuale e mantiene le sorgenti già configurate. La compatibilità con catalogo e player dipende dalla singola fonte. [Riferimento funzionale Veezie](https://veezie.st/account-veezie/)
+
+### Locandine dei cataloghi in Home
+
+Le immagini nelle schermate di riferimento Veezie illustrano la navigazione orizzontale per titoli. Mediapp usa righe Compose di schede verticali con titolo e anno o dominio e riusa l’apertura di dettaglio e la riproduzione già disponibili. Le copertine provengono dai cataloghi HTTPS compatibili. Se non restituiscono titoli, la Home mostra un’anteprima Prelinger separata dalle sorgenti salvate. Restano applicati i filtri di licenza e accesso del provider. Gli URL importati come semplice elenco continuano a richiedere un adattatore di catalogo riconosciuto per mostrare titoli. [Liste Compose](https://developer.android.com/develop/ui/compose/lists) · [Prelinger](https://archive.org/details/prelinger) · [Condizioni Internet Archive](https://archive.org/about/terms)
