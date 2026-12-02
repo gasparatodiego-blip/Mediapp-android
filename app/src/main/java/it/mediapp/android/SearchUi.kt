@@ -242,6 +242,41 @@ private fun SearchResultCard(
 }
 
 @Composable
+internal fun CatalogSourceChooser(
+    choices: List<CatalogSourceChoice>,
+    onDismiss: () -> Unit,
+    onSelect: (SearchResult) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.platform_choose_source)) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 408.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                choices.forEach { choice ->
+                    val title = choice.title
+                    TextButton(onClick = { onSelect(title) }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(choice.source?.let { displayHost(it.url) } ?: title.pageUrl.host)
+                            Text(
+                                listOfNotNull(title.title, title.year?.toString(),
+                                    stringResource(title.catalogActionLabel())).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.search_catalog_close)) }
+        },
+    )
+}
+
+@Composable
 internal fun CatalogDetailsDialog(
     result: SearchResult,
     onDismiss: () -> Unit,
@@ -249,6 +284,7 @@ internal fun CatalogDetailsDialog(
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit,
     onOpenWebPage: (String) -> Unit,
     metadata: CatalogMetadataSession? = null,
+    openLabel: Int? = null,
 ) {
     val openReference: (String) -> Unit = { url ->
         onDismiss()
@@ -301,7 +337,7 @@ internal fun CatalogDetailsDialog(
                 Button(onClick = {
                     onDismiss()
                     onOpen()
-                }) { Text(stringResource(result.catalogActionLabel())) }
+                }) { Text(stringResource(openLabel ?: result.catalogActionLabel())) }
             }
         },
         dismissButton = {

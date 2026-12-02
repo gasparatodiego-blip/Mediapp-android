@@ -70,6 +70,8 @@
     <string name="home_brand">Mediapp</string>
     <string name="home_discover">Esplora</string>
     <string name="platform_discover">Esplora per piattaforma</string>
+    <string name="platform_back">Indietro</string>
+    <string name="platform_choose_source">Scegli sorgente video</string>
     <string name="platform_setup_hint">Collega TMDB per classificare automaticamente i titoli delle tue sorgenti in Italia. Puoi anche assegnare una categoria dalla scheda del titolo.</string>
     <string name="platform_empty">Nessun titolo delle tue sorgenti in questa categoria.</string>
     <string name="platform_checking">Verifica dei titoli delle tue sorgenti…</string>

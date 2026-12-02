@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: Int, val icon: Int) {
     Start(R.string.home_tab_start, R.drawable.nav_start),
+    Explore(R.string.home_discover, R.drawable.nav_explore),
     Search(R.string.home_tab_search, R.drawable.nav_search),
     Library(R.string.home_tab_library, R.drawable.nav_library),
     Favorites(R.string.home_tab_favorites, R.drawable.nav_favorites),
@@ -104,6 +106,9 @@ internal fun HomeScreen(
     metadata: CatalogMetadataSession? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
+    var selectedPlatform by rememberSaveable { mutableStateOf<StreamingPlatform?>(null) }
+    var platformFromHome by rememberSaveable { mutableStateOf(false) }
+    var sourceChoices by remember { mutableStateOf<List<CatalogSourceChoice>>(emptyList()) }
     var homeSourceFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showMetadataSettings by remember { mutableStateOf(false) }
     var selectedTitle by remember { mutableStateOf<SearchResult?>(null) }
@@ -119,9 +124,22 @@ internal fun HomeScreen(
     val focus = LocalFocusManager.current
     val changeTab: (HomeTab) -> Unit = {
         focus.clearFocus()
+        selectedPlatform = null
         tab = it
     }
-    BackHandler(enabled = tab != HomeTab.Start) { changeTab(HomeTab.Start) }
+    val backFromExplore = {
+        if (selectedPlatform != null && !platformFromHome) {
+            selectedPlatform = null
+        } else changeTab(HomeTab.Start)
+    }
+    val explorePlatform: (StreamingPlatform) -> Unit = {
+        platformFromHome = tab == HomeTab.Start
+        selectedPlatform = it
+        tab = HomeTab.Explore
+    }
+    BackHandler(enabled = tab != HomeTab.Start) {
+        if (tab == HomeTab.Explore) backFromExplore() else changeTab(HomeTab.Start)
+    }
     val resultsByUrl = remember(scanResults) { scanResults.associateBy { it.source.url } }
     val enabledSources = remember(sources) { sources.filter(SavedSource::enabled) }
     val hasEnabledSources = enabledSources.isNotEmpty()
@@ -193,16 +211,28 @@ internal fun HomeScreen(
             onDismiss = { showMetadataSettings = false },
         )
     }
-    if (tab == HomeTab.Start) selectedTitle?.takeIf { it in catalog.results }?.let { result ->
+    if (tab == HomeTab.Start || tab == HomeTab.Explore) selectedTitle?.takeIf { it in catalog.results }?.let { result ->
+        val choices = remember(result, catalog.titlesBySource, metadata?.matchRevision) {
+            catalogSourceChoices(result, catalog.titlesBySource) { metadata?.matchFor(it) }
+        }
         CatalogDetailsDialog(
             result = result,
             onDismiss = { selectedTitle = null },
-            onOpen = { openCatalogTitle(result) },
+            onOpen = { if (choices.size > 1) sourceChoices = choices else openCatalogTitle(result) },
             onPlayEpisodes = onPlayEpisodes,
             onOpenWebPage = onBrowseLink,
             metadata = metadata,
+            openLabel = R.string.platform_choose_source.takeIf { choices.size > 1 },
         )
     }
+    if (sourceChoices.isNotEmpty()) CatalogSourceChooser(
+        choices = sourceChoices,
+        onDismiss = { sourceChoices = emptyList() },
+        onSelect = {
+            sourceChoices = emptyList()
+            openCatalogTitle(it)
+        },
+    )
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -228,7 +258,18 @@ internal fun HomeScreen(
                     }
                 }
             }
-            destinationState.SaveableStateProvider(tab.name) {
+            if (tab == HomeTab.Explore && metadata != null) {
+                key(selectedPlatform) {
+                    PlatformCatalogPage(
+                        metadata, selectedPlatform, catalog.results, catalog.loading,
+                        onPlatform = explorePlatform,
+                        onSelect = { selectedTitle = it },
+                        onBack = backFromExplore,
+                        onSetup = { showMetadataSettings = true },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
+            } else destinationState.SaveableStateProvider(tab.name) {
                 var search by rememberSaveable { mutableStateOf("") }
                 var sortByTitle by rememberSaveable { mutableStateOf(false) }
                 val visibleEntries = remember(content, tab, search, sortByTitle) {
@@ -283,12 +324,6 @@ internal fun HomeScreen(
                                     )
                                 }
                             }
-                            if (metadata != null) item(key = "home-platform-discovery") {
-                                PlatformDiscovery(
-                                    metadata, { showMetadataSettings = true }, catalog.results, catalog.loading,
-                                    onSelect = { selectedTitle = it },
-                                )
-                            }
                             item(key = "home-catalog-controls") {
                                 HomeCatalogControls(
                                     catalog, visibleSourceFilter,
@@ -303,6 +338,9 @@ internal fun HomeScreen(
                                 onSelect = { selectedTitle = it },
                                 selectedSource = visibleSourceFilter,
                             )
+                            if (metadata != null) item(key = "home-platform-discovery") {
+                                PlatformTiles(explorePlatform)
+                            }
                             val personalShelves = listOf(
                                 Triple(R.string.home_your_library, sourceContent.saved, HomeTab.Library),
                                 Triple(R.string.home_tab_favorites, sourceContent.favorites, HomeTab.Favorites),
@@ -500,7 +538,9 @@ internal fun HomeScreen(
                 modifier = Modifier.testTag("mediapp_bottom_navigation"),
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
-                HomeTab.entries.filterNot { it == HomeTab.History }.forEach { page ->
+                HomeTab.entries.filterNot {
+                    it == HomeTab.History || it == HomeTab.Explore && metadata == null
+                }.forEach { page ->
                     NavigationBarItem(
                         selected = tab == page || tab == HomeTab.History && page == HomeTab.Library,
                         onClick = { changeTab(page) },
