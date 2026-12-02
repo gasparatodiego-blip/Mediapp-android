@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tmdb_settings">Configura TMDB</string>
+    <string name="tmdb_token_help">Incolla il token di lettura API del tuo account TMDB per arricchire le schede delle tue sorgenti.</string>
+    <string name="tmdb_token">Token di lettura API</string>
+    <string name="tmdb_token_saved">Token salvato sul dispositivo.</string>
+    <string name="tmdb_token_invalid">Impossibile salvare il token. Controlla di aver copiato il token di lettura API completo.</string>
+    <string name="tmdb_token_get">Ottieni il token su TMDB</string>
+    <string name="tmdb_token_remove">Rimuovi token</string>
+    <string name="tmdb_token_rejected">TMDB ha rifiutato il token. Verifica le impostazioni del tuo account.</string>
+    <string name="tmdb_save">Salva</string>
+    <string name="tmdb_loading">Caricamento della scheda TMDB…</string>
+    <string name="tmdb_error">Scheda TMDB non disponibile. Riprova.</string>
+    <string name="tmdb_no_match">Nessun titolo trovato su TMDB. Puoi provare un altro nome.</string>
+    <string name="tmdb_choose_match">Scegli il titolo corrispondente su TMDB.</string>
+    <string name="tmdb_change_match">Cambia abbinamento</string>
+    <string name="tmdb_title_query">Titolo da cercare su TMDB</string>
+    <string name="tmdb_movie">Film</string>
+    <string name="tmdb_series">Serie TV</string>
+    <string name="tmdb_cast">Cast</string>
+    <string name="tmdb_trailers">Trailer</string>
+    <string name="tmdb_runtime">%1$d min</string>
+    <string name="tmdb_score">TMDB %1$s/10 · %2$d voti</string>
+    <string name="tmdb_where_italy">Dove è disponibile in Italia</string>
+    <string name="tmdb_offer_subscription">Abbonamento</string>
+    <string name="tmdb_offer_free">Gratis</string>
+    <string name="tmdb_offer_ads">Con pubblicità</string>
+    <string name="tmdb_offer_rent">Noleggio</string>
+    <string name="tmdb_offer_buy">Acquisto</string>
+    <string name="tmdb_offer">%1$s · %2$s</string>
+    <string name="tmdb_provider_link">Vedi disponibilità su TMDB</string>
+    <string name="tmdb_justwatch_credit">Dati sulla disponibilità forniti da JustWatch tramite TMDB.</string>
+    <string name="tmdb_reviews">Recensioni su TMDB</string>
+    <string name="tmdb_open_page">Apri la scheda su The Movie Database</string>
+    <string name="tmdb_notice">This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
+    <string name="personal_review">Il tuo voto e la tua recensione</string>
+    <string name="personal_review_note">Appunti personali</string>
+</resources>

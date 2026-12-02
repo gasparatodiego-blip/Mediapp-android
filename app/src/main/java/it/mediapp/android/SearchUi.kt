@@ -61,6 +61,7 @@ internal fun LazyListScope.remoteSearchItems(
     onPlayDeclaredVideo: (SearchResult) -> Unit = { onOpen(it.pageUrl.toString()) },
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
     onOpenWebPage: (String) -> Unit = onOpen,
+    metadata: CatalogMetadataSession? = null,
 ) {
     item(key = "remote-search-input") {
         RemoteSearchInput(input, onInputChange, state, hasSources, onSubmit)
@@ -119,6 +120,7 @@ internal fun LazyListScope.remoteSearchItems(
                 onToggleSaved, onToggleFavorite, showCatalogDetails = showDetails,
                 artworkClient = artworkClient,
                 onPlayEpisodes = onPlayEpisodes,
+                metadata = metadata,
             )
         }
         if (report.sources.isNotEmpty()) {
@@ -179,6 +181,7 @@ private fun SearchResultCard(
     showCatalogDetails: Boolean,
     artworkClient: OkHttpClient?,
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit,
+    metadata: CatalogMetadataSession?,
 ) {
     val url = result.pageUrl.toString()
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
@@ -228,7 +231,7 @@ private fun SearchResultCard(
         }
     }
     if (showCatalogDetails && detailsOpen) {
-        CatalogDetailsDialog(result, { detailsOpen = false }, onOpen, onPlayEpisodes)
+        CatalogDetailsDialog(result, { detailsOpen = false }, onOpen, onPlayEpisodes, metadata)
     }
 }
 
@@ -238,6 +241,7 @@ internal fun CatalogDetailsDialog(
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit,
+    metadata: CatalogMetadataSession? = null,
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -246,7 +250,7 @@ internal fun CatalogDetailsDialog(
         title = { Text(result.title) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 408.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 result.year?.let { Text(stringResource(R.string.search_catalog_year, it)) }
@@ -281,6 +285,10 @@ internal fun CatalogDetailsDialog(
                     }) {
                         Text(stringResource(R.string.search_catalog_episode, episode.number, episode.title))
                     }
+                }
+                metadata?.let {
+                    TmdbDetailsPanel(result, it)
+                    PersonalReviewPanel(result, it)
                 }
             }
         },

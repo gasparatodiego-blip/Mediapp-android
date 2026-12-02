@@ -396,12 +396,14 @@ internal suspend fun <T> OkHttpClient.readCatalogResponse(
     url: HttpUrl,
     accept: String,
     fixedOrigin: FixedRedirectOrigin?,
+    authorization: String? = null,
     consume: (Response) -> T,
 ): T = suspendCancellableCoroutine { continuation ->
     val request = Request.Builder().url(url)
         .header("Accept", accept)
         .header("User-Agent", API_USER_AGENT)
         .tag(FixedRedirectOrigin::class.java, fixedOrigin)
+        .apply { authorization?.let { header("Authorization", it) } }
         .build()
     val call = newCall(request)
     continuation.invokeOnCancellation { call.cancel() }
@@ -436,14 +438,14 @@ internal fun Response.checkCatalogResponse(expectedUrl: HttpUrl) {
     }
 }
 
-private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
+internal fun Response.readSearchJson(expectedUrl: HttpUrl, limit: Long = MAX_API_RESPONSE_BYTES): JsonObject {
     checkCatalogResponse(expectedUrl)
     val body = body ?: throw SearchIncompatibleException()
     val type = body.contentType() ?: throw SearchIncompatibleException()
     if (type.type != "application" || type.subtype !in setOf("json", "feed+json")) throw SearchIncompatibleException()
 
     val source = body.source()
-    if (source.request(MAX_API_RESPONSE_BYTES + 1)) throw SearchIncompatibleException()
+    if (source.request(limit + 1)) throw SearchIncompatibleException()
     val raw = source.readUtf8()
     val root = searchJson.fromJson(raw, JsonElement::class.java)
     return root?.asObject() ?: throw SearchIncompatibleException()
@@ -451,17 +453,17 @@ private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
 
 private fun String.quotedSearchPhrase(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
-private fun JsonObject.objectValue(key: String): JsonObject? = get(key)?.asObject()
+internal fun JsonObject.objectValue(key: String): JsonObject? = get(key)?.asObject()
 
-private fun JsonObject.arrayValue(key: String): JsonArray? = get(key)?.takeIf(JsonElement::isJsonArray)?.asJsonArray
+internal fun JsonObject.arrayValue(key: String): JsonArray? = get(key)?.takeIf(JsonElement::isJsonArray)?.asJsonArray
 
-private fun JsonObject.stringValue(key: String): String? = get(key)
+internal fun JsonObject.stringValue(key: String): String? = get(key)
     ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
     ?.asString
 
-private fun JsonElement.asObject(): JsonObject? = takeIf(JsonElement::isJsonObject)?.asJsonObject
+internal fun JsonElement.asObject(): JsonObject? = takeIf(JsonElement::isJsonObject)?.asJsonObject
 
 private fun JsonElement.asJsonBoolean(): Boolean? = takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
 
-private fun JsonElement.asJsonInteger(): Int? = takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+internal fun JsonElement.asJsonInteger(): Int? = takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
     ?.asString?.toIntOrNull()
