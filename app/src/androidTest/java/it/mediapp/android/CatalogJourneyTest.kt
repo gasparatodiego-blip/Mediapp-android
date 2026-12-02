@@ -46,7 +46,7 @@ import org.junit.runner.RunWith
 class CatalogJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun importsPublicSourcesFromAPastedTextList() {
+    @Test fun addsAListAndASingleSourceWithTheSameButton() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val client = fixtureClient()
@@ -63,9 +63,9 @@ class CatalogJourneyTest {
         val sourceField = hasSetTextAction() and hasText(label(R.string.home_source_url))
         content.performScrollToNode(sourceField)
         compose.onNode(sourceField).performTextInput("https://lists.example/raw/example")
-        val importButton = label(R.string.home_import_sources)
-        content.performScrollToNode(hasText(importButton))
-        compose.onNodeWithText(importButton).performClick()
+        val addButton = label(R.string.home_submit_source)
+        content.performScrollToNode(hasText(addButton))
+        compose.onNodeWithText(addButton).performClick()
         compose.waitUntil(20_000) { library.sources.value.size == 2 }
         assertEquals(
             listOf("https://archive.org/details/prelinger", "https://commons.wikimedia.org/"),
@@ -74,6 +74,16 @@ class CatalogJourneyTest {
         val summary = compose.activity.getString(R.string.home_import_sources_result, 2, 1, 0, 0)
         content.performScrollToNode(hasText(summary))
         compose.onNodeWithText(summary).assertExists()
+        compose.onNodeWithText("Importa lista da URL").assertDoesNotExist()
+
+        content.performScrollToNode(sourceField)
+        compose.onNode(sourceField).performTextInput("https://publisher.example/serie.json")
+        content.performScrollToNode(hasText(addButton))
+        compose.onNodeWithText(addButton).performClick()
+        compose.waitUntil(20_000) { library.sources.value.size == 3 }
+        assertEquals("https://publisher.example/serie.json", library.sources.value.last().url)
+        content.performScrollToNode(hasText(label(R.string.home_source_added)))
+        compose.onNodeWithText(label(R.string.home_source_added)).assertExists()
 
         val homeTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_start))
         compose.onNode(homeTab).performClick()

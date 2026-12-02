@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -14,25 +15,49 @@ internal data class SourceBatchResult(
     val overLimit: Int = 0,
 )
 
-internal sealed interface SourceImportResult {
-    data class Imported(val result: SourceBatchResult) : SourceImportResult
-    data object InvalidUrl : SourceImportResult
-    data object InvalidList : SourceImportResult
-    data object Unavailable : SourceImportResult
+internal sealed interface SourceAddResult {
+    data class Saved(val counts: SourceBatchResult, val isList: Boolean) : SourceAddResult
+    data object InvalidUrl : SourceAddResult
+    data object InvalidList : SourceAddResult
+    data object ListUnavailable : SourceAddResult
 }
 
 internal class SourceListImporter(client: OkHttpClient) {
     private val listClient = client.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
 
-    suspend fun importList(input: String, library: MediappLibrary): SourceImportResult {
-        val url = MediaUrlPolicy.parse(input) ?: return SourceImportResult.InvalidUrl
+    suspend fun addFromUrl(input: String, library: MediappLibrary): SourceAddResult {
+        val url = MediaUrlPolicy.parse(input) ?: return SourceAddResult.InvalidUrl
+        val pastebinList = url.host == "pastebin.com" &&
+            url.pathSegments.size == 2 && url.pathSegments.first() == "raw"
+
+        val downloaded = downloadText(url, if (pastebinList) 15 else 6)
+        if (pastebinList && downloaded == null) return SourceAddResult.ListUnavailable
+
+        val text = downloaded.orEmpty().removePrefix("\uFEFF").trimStart()
+        if (!text.startsWith("#EXTM3U", ignoreCase = true)) {
+            val lines = text.lineSequence().map(String::trim)
+                .filter { it.isNotEmpty() && !it.startsWith('#') }.toList()
+            val valid = lines.count { MediappLibrary.storableUrl(it) != null }
+            if (valid > 0 && (pastebinList || valid >= lines.size - valid)) {
+                return SourceAddResult.Saved(library.addSources(lines), isList = true)
+            }
+        }
+        if (pastebinList) return SourceAddResult.InvalidList
+
+        val single = MediappLibrary.storableUrl(input) ?: return SourceAddResult.InvalidUrl
+        return SourceAddResult.Saved(library.addSources(listOf(single)), isList = false)
+    }
+
+    private suspend fun downloadText(url: HttpUrl, timeoutSeconds: Long): String? {
         val request = Request.Builder().url(url)
             .header("Accept", "text/plain")
             .tag(FixedRedirectOrigin::class.java, FixedRedirectOrigin(url))
             .build()
-        val downloaded = try {
+        return try {
             withContext(Dispatchers.IO) {
-                listClient.newCall(request).execute().use { response ->
+                val call = listClient.newCall(request)
+                call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
+                call.execute().use { response ->
                     if (!response.isSuccessful || !MediaUrlPolicy.sameOrigin(url, response.request.url)) {
                         return@withContext null
                     }
@@ -45,13 +70,8 @@ internal class SourceListImporter(client: OkHttpClient) {
                 }
             }
         } catch (_: IOException) {
-            return SourceImportResult.Unavailable
-        } ?: return SourceImportResult.Unavailable
-
-        val lines = downloaded.removePrefix("\uFEFF").lineSequence().map(String::trim)
-            .filter { it.isNotEmpty() && !it.startsWith('#') }.toList()
-        return if (lines.isEmpty()) SourceImportResult.InvalidList
-        else SourceImportResult.Imported(library.addSources(lines))
+            null
+        }
     }
 
     private companion object {

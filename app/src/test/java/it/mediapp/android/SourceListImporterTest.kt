@@ -25,7 +25,7 @@ class SourceListImporterTest {
             "https://first.example/\r\nhttp://unsafe.example\r\n\r\nhttps://second.example/catalog\r\n"
         val importer = SourceListImporter(client(text))
 
-        assertEquals(SourceImportResult.Imported(SourceBatchResult(2, 2, 1, 0)), importer.importList(LIST, library))
+        assertEquals(SourceAddResult.Saved(SourceBatchResult(2, 2, 1, 0), isList = true), importer.addFromUrl(LIST, library))
         assertEquals(before + 1, writes)
         val restored = MediappLibrary(disk::get) { _, _ -> }.sources.value
         assertEquals(
@@ -33,7 +33,7 @@ class SourceListImporterTest {
             restored.map(SavedSource::url),
         )
         assertFalse(restored.first().enabled)
-        assertEquals(SourceImportResult.Imported(SourceBatchResult(0, 4, 1, 0)), importer.importList(LIST, library))
+        assertEquals(SourceAddResult.Saved(SourceBatchResult(0, 4, 1, 0), isList = true), importer.addFromUrl(LIST, library))
         assertEquals(before + 1, writes)
     }
 
@@ -41,20 +41,46 @@ class SourceListImporterTest {
         val library = MediappLibrary({ null }) { _, _ -> }
         repeat(MAX_SAVED_SOURCES - 1) { library.addSource("https://saved$it.example") }
         val importer = SourceListImporter(client("https://first.example\nhttps://overflow.example"))
-        assertEquals(SourceImportResult.Imported(SourceBatchResult(1, 0, 0, 1)), importer.importList(LIST, library))
+        assertEquals(SourceAddResult.Saved(SourceBatchResult(1, 0, 0, 1), isList = true), importer.addFromUrl(LIST, library))
         assertEquals(MAX_SAVED_SOURCES, library.sources.value.size)
         assertEquals("https://first.example/", library.sources.value.last().url)
     }
 
     @Test fun rejectsHtmlOversizedBodiesAndInvalidAddresses() = runBlocking {
         val library = MediappLibrary({ null }) { _, _ -> error("Invalid input should not be saved") }
+        val html = SourceListImporter(client("<html></html>", "text/html", url = PASTEBIN))
+        assertEquals(SourceAddResult.InvalidList, html.addFromUrl(PASTEBIN, library))
+        assertEquals(SourceAddResult.InvalidUrl, html.addFromUrl("http://lists.example/raw/example", library))
+        assertEquals(SourceAddResult.InvalidList,
+            SourceListImporter(client(" ".repeat(65_537), url = PASTEBIN)).addFromUrl(PASTEBIN, library))
+        assertEquals(SourceAddResult.ListUnavailable,
+            SourceListImporter(client("Denied", status = 403, url = PASTEBIN)).addFromUrl(PASTEBIN, library))
+    }
+
+    @Test fun savesPagesFeedsAndUnavailableSitesAsSingleSources() = runBlocking {
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val single = SourceAddResult.Saved(SourceBatchResult(added = 1), isList = false)
         val html = SourceListImporter(client("<html></html>", "text/html"))
-        assertEquals(SourceImportResult.InvalidList, html.importList(LIST, library))
-        assertEquals(SourceImportResult.InvalidUrl, html.importList("http://lists.example/raw/example", library))
-        assertEquals(SourceImportResult.InvalidList,
-            SourceListImporter(client(" ".repeat(65_537))).importList(LIST, library))
-        assertEquals(SourceImportResult.Unavailable,
-            SourceListImporter(client("Denied", status = 403)).importList(LIST, library))
+        assertEquals(single, html.addFromUrl(LIST, library))
+        assertEquals(
+            SourceAddResult.Saved(SourceBatchResult(duplicate = 1), isList = false),
+            html.addFromUrl(LIST, library),
+        )
+        val feed = "https://publisher.example/catalog.json"
+        assertEquals(single, SourceListImporter(client("{}", "application/feed+json", url = feed)).addFromUrl(feed, library))
+        val offline = "https://offline.example/"
+        assertEquals(single, SourceListImporter(client("", status = 503, url = offline)).addFromUrl(offline, library))
+        assertEquals(listOf(LIST, feed, offline), library.sources.value.map(SavedSource::url))
+    }
+
+    @Test fun importsPastebinAndKeepsM3uAsASingleSource() = runBlocking {
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val posterSite = "https://catalog.example/"
+        val pastebin = SourceListImporter(client(posterSite, url = PASTEBIN))
+        assertEquals(SourceAddResult.Saved(SourceBatchResult(added = 1), isList = true), pastebin.addFromUrl(PASTEBIN, library))
+        val m3u = SourceListImporter(client("#EXTM3U\nhttps://media.example/video.mp4"))
+        assertEquals(SourceAddResult.Saved(SourceBatchResult(added = 1), isList = false), m3u.addFromUrl(LIST, library))
+        assertEquals(listOf(posterSite, LIST), library.sources.value.map(SavedSource::url))
     }
 
     @Test fun declinesRedirectsToAnotherOriginBeforeRequestingIt() = runBlocking {
@@ -69,19 +95,20 @@ class SourceListImporterTest {
                     .body("".toResponseBody()).build()
             }.build()
         val library = MediappLibrary({ null }) { _, _ -> error("Unexpected write") }
-        assertEquals(SourceImportResult.Unavailable, SourceListImporter(redirecting).importList(LIST, library))
+        assertEquals(SourceAddResult.ListUnavailable, SourceListImporter(redirecting).addFromUrl(PASTEBIN, library))
         assertEquals(1, requests)
     }
 
-    private fun client(text: String, mime: String = "text/plain", status: Int = 200): OkHttpClient =
+    private fun client(text: String, mime: String = "text/plain", status: Int = 200, url: String = LIST): OkHttpClient =
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
-            assertEquals(LIST, request.url.toString())
+            assertEquals(url, request.url.toString())
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                 .code(status).message("Fixture").body(text.toResponseBody(mime.toMediaType())).build()
         }.build()
 
     private companion object {
         const val LIST = "https://lists.example/raw/example"
+        const val PASTEBIN = "https://pastebin.com/raw/Example1"
     }
 }

@@ -165,3 +165,7 @@ Il formato osservato nel link fornito dall'utente è testo semplice UTF-8 con un
 ### Locandine dei cataloghi in Home
 
 Le immagini nelle schermate di riferimento Veezie illustrano la navigazione orizzontale per titoli. Mediapp usa righe Compose di schede verticali con titolo e anno o dominio e riusa l’apertura di dettaglio e la riproduzione già disponibili. Le copertine provengono dai cataloghi HTTPS compatibili. Se non restituiscono titoli, la Home mostra un’anteprima Prelinger separata dalle sorgenti salvate. Restano applicati i filtri di licenza e accesso del provider. Gli URL importati come semplice elenco continuano a richiedere un adattatore di catalogo riconosciuto per mostrare titoli. [Liste Compose](https://developer.android.com/develop/ui/compose/lists) · [Prelinger](https://archive.org/details/prelinger) · [Condizioni Internet Archive](https://archive.org/about/terms)
+
+### Aggiunta delle sorgenti
+
+Il modulo Sorgenti usa un solo pulsante **Aggiungi**. Il controllo riusa il client HTTPS e legge un massimo di 64 KB di testo dalla stessa origine. Una lista riconosciuta viene importata in blocco. Pagine web, feed, video, playlist M3U e sorgenti generiche momentaneamente irraggiungibili si possono salvare con il loro indirizzo. I link Pastebin raw mostrano un errore se il testo della lista manca o non contiene URL validi. [Pulsanti Compose](https://developer.android.com/develop/ui/compose/components/button)
