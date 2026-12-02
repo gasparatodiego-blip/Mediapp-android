@@ -188,7 +188,7 @@ internal fun TmdbDetailsPanel(
 }
 
 @Composable
-private fun TmdbInformation(
+internal fun TmdbInformation(
     data: TmdbDetails,
     session: CatalogMetadataSession,
     onOpenWebPage: (String) -> Unit,

@@ -75,4 +75,33 @@ class TmdbCatalogTest {
         assertTrue(failure is BlockedMediaRequest)
         assertEquals(listOf("api.themoviedb.org"), requests.map { it.url.host })
     }
+
+    @Test fun discoversMoviesAndSeriesByItalianSubscriptionPlatform() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val result = if (request.url.encodedPath.endsWith("/movie")) {
+                """{"id":10,"title":"Film","release_date":"2025-01-02","poster_path":"/film.jpg"}"""
+            } else {
+                """{"id":20,"name":"Serie","first_air_date":"2024-01-02","poster_path":"/serie.jpg"}"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+                .body("""{"results":[$result,$result]}""".toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val catalog = TmdbCatalog(client)
+        val movie = catalog.discover(StreamingPlatform.Netflix, TmdbKind.Movie, "fixture-token").single()
+        val series = catalog.discover(StreamingPlatform.PrimeVideo, TmdbKind.Tv, "fixture-token").single()
+        assertEquals(listOf("/3/discover/movie", "/3/discover/tv"), requests.map { it.url.encodedPath })
+        assertEquals(listOf("8", "119"), requests.map { it.url.queryParameter("with_watch_providers") })
+        assertTrue(requests.all {
+            it.url.host == "api.themoviedb.org" && it.header("Authorization") == "Bearer fixture-token" &&
+                it.url.queryParameter("watch_region") == "IT" &&
+                it.url.queryParameter("with_watch_monetization_types") == "flatrate" &&
+                it.url.queryParameter("language") == "it-IT"
+        })
+        assertEquals("https://www.themoviedb.org/movie/10", movie.identity.page.toString())
+        assertEquals("https://image.tmdb.org/t/p/w185/serie.jpg", series.poster.toString())
+        assertEquals(TmdbIdentity(TmdbKind.Tv, 20), series.identity)
+    }
 }

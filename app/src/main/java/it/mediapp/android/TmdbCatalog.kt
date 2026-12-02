@@ -15,7 +15,18 @@ internal enum class TmdbKind(val path: String) {
     Movie("movie"), Tv("tv"),
 }
 
-internal data class TmdbIdentity(val kind: TmdbKind, val id: Int)
+internal data class TmdbIdentity(val kind: TmdbKind, val id: Int) {
+    val page: HttpUrl get() = tmdbSite.newBuilder()
+        .addPathSegment(kind.path).addPathSegment(id.toString()).build()
+}
+
+internal enum class StreamingPlatform(val providerId: Int, val label: String) {
+    Netflix(8, "Netflix"),
+    PrimeVideo(119, "Prime Video"),
+    DisneyPlus(337, "Disney+"),
+    AppleTv(350, "Apple TV"),
+    ParamountPlus(531, "Paramount+"),
+}
 
 internal data class TmdbCandidate(
     val identity: TmdbIdentity,
@@ -56,8 +67,7 @@ internal data class TmdbDetails(
     val providersLink: HttpUrl?,
     val trailers: List<TmdbTrailer>,
 ) {
-    val page: HttpUrl get() = tmdbSite.newBuilder()
-        .addPathSegment(identity.kind.path).addPathSegment(identity.id.toString()).build()
+    val page: HttpUrl get() = identity.page
 }
 
 internal fun tmdbLookup(result: SearchResult): TmdbLookup {
@@ -87,12 +97,20 @@ internal class TmdbCatalog(client: OkHttpClient) {
         return request(url, token).arrayValue("results").orEmptyObjects().mapNotNull { item ->
             val kind = lookup.kind ?: TmdbKind.entries.firstOrNull { it.path == item.stringValue("media_type") }
                 ?: return@mapNotNull null
-            val id = item.positiveInt("id") ?: return@mapNotNull null
-            val title = item.tmdbTitle(kind) ?: return@mapNotNull null
-            TmdbCandidate(TmdbIdentity(kind, id), title,
-                item.stringValue(if (kind == TmdbKind.Movie) "original_title" else "original_name"),
-                item.tmdbYear(kind), tmdbImage(item.stringValue("poster_path"), "w185"))
+            item.toCandidate(kind)
         }.distinctBy(TmdbCandidate::identity).take(10)
+    }
+
+    suspend fun discover(platform: StreamingPlatform, kind: TmdbKind, token: String): List<TmdbCandidate> {
+        val url = tmdbApi.newBuilder().addPathSegment("discover").addPathSegment(kind.path)
+            .addQueryParameter("watch_region", "IT")
+            .addQueryParameter("with_watch_providers", platform.providerId.toString())
+            .addQueryParameter("with_watch_monetization_types", "flatrate")
+            .addQueryParameter("include_adult", "false")
+            .addQueryParameter("language", "it-IT")
+            .build()
+        val results = request(url, token).arrayValue("results") ?: throw SearchIncompatibleException()
+        return results.orEmptyObjects().mapNotNull { it.toCandidate(kind) }.distinctBy(TmdbCandidate::identity).take(20)
     }
 
     suspend fun details(identity: TmdbIdentity, token: String): TmdbDetails {
@@ -150,6 +168,13 @@ internal class TmdbCatalog(client: OkHttpClient) {
 }
 
 private fun com.google.gson.JsonArray?.orEmptyObjects(): List<JsonObject> = this?.mapNotNull { it.asObject() }.orEmpty()
+private fun JsonObject.toCandidate(kind: TmdbKind): TmdbCandidate? {
+    val id = positiveInt("id") ?: return null
+    val title = tmdbTitle(kind) ?: return null
+    return TmdbCandidate(TmdbIdentity(kind, id), title,
+        stringValue(if (kind == TmdbKind.Movie) "original_title" else "original_name"),
+        tmdbYear(kind), tmdbImage(stringValue("poster_path"), "w185"))
+}
 private fun JsonObject.tmdbTitle(kind: TmdbKind): String? =
     sanitizeWebPageTitle(stringValue(if (kind == TmdbKind.Movie) "title" else "name"))
 private fun JsonObject.tmdbYear(kind: TmdbKind): Int? =

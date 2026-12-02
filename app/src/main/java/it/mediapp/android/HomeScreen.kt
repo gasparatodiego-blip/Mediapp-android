@@ -283,6 +283,9 @@ internal fun HomeScreen(
                                     )
                                 }
                             }
+                            if (metadata != null) item(key = "home-platform-discovery") {
+                                PlatformDiscovery(metadata, { showMetadataSettings = true }, onBrowseLink)
+                            }
                             item(key = "home-catalog-controls") {
                                 HomeCatalogControls(
                                     catalog, visibleSourceFilter,
