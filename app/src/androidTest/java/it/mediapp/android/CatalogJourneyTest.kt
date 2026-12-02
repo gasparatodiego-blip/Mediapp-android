@@ -25,6 +25,8 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -38,6 +40,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -284,6 +288,51 @@ class CatalogJourneyTest {
         awaitPlayback(link, title)
         assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
         assertEquals(url, link.state.value.libraryUrl)
+    }
+
+    @Test fun recoversNativePlaybackAfterTheWebPageTimesOut() {
+        val url = "https://publisher.example/webm-demo.html"
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient().newBuilder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    listOf(InetAddress.getByAddress(byteArrayOf(93, 1, 1, 1)))
+            }).build()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library)
+        val releasePage = CountDownLatch(1)
+        link.edit(url)
+        compose.setContent {
+            MediappScreen(link, search, SourceScanner(resolver), client, window, webFixtureResponse = { request ->
+                if (request.isForMainFrame && request.url.toString() == url) {
+                    releasePage.await(90, TimeUnit.SECONDS)
+                    WebResourceResponse("text/html", "UTF-8", "<title>Pagina fixture</title>".byteInputStream())
+                } else null
+            })
+        }
+        try {
+            compose.onNodeWithText(label(R.string.open_web_session)).performScrollTo().performClick()
+            val scan = compose.onNodeWithText(label(R.string.web_session_scan))
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { scan.fetchSemanticsNode() }.isSuccess }
+            compose.mainClock.advanceTimeBy(26_000)
+            val timedOut = compose.onNodeWithText(label(R.string.web_session_page_timeout))
+            try {
+                compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { timedOut.fetchSemanticsNode() }.isSuccess }
+            } catch (timeout: ComposeTimeoutException) {
+                throw AssertionError(compose.onRoot().printToString(), timeout)
+            }
+            timedOut.assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.web_session_reload)).assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.web_session_analyze_without_browser)).assertIsDisplayed().performClick()
+            awaitPlayback(link, "Video WebM autorizzato")
+            assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
+            assertEquals(url, link.state.value.libraryUrl)
+        } finally {
+            releasePage.countDown()
+        }
     }
 
     @Test fun opensCatalogEpisodeAndRecoversPlaybackAfterRendererExit() {

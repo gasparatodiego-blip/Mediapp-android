@@ -214,7 +214,8 @@ internal fun WebSessionScreen(
                     }
                 }
             }
-            if (state.rendererGone && onAnalyzeWithoutBrowser != null) {
+            val canAnalyzeWithoutBrowser = state.rendererGone || state.message == R.string.web_session_page_timeout
+            if (canAnalyzeWithoutBrowser && onAnalyzeWithoutBrowser != null) {
                 val page = MediaUrlPolicy.parse(state.currentPage.substringBefore('#'))
                     ?.takeIf { MediaUrlPolicy.sameOrigin(pageUrl, it) }
                 if (page != null) {
