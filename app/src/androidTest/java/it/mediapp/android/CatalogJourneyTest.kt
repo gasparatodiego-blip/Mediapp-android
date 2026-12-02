@@ -168,7 +168,7 @@ class CatalogJourneyTest {
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
     }
 
-    @Test fun choosesAndPlaysTheLightweightCommonsVariantFromSources() {
+    @Test fun switchesCommonsQualityAndContinuesFromTheSavedPosition() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val client = fixtureClient(includeCommonsVariant = true)
@@ -189,10 +189,25 @@ class CatalogJourneyTest {
         compose.onNodeWithText(label(R.string.analyze)).performClick()
         compose.onNodeWithText(label(R.string.source_quality_original)).assertExists()
         val lightLabel = compose.activity.getString(R.string.source_quality_light, 240)
-        compose.onNodeWithText(lightLabel).performClick()
+        compose.onNodeWithText(lightLabel).performScrollTo().performClick()
         awaitPlayback(link, COMMONS_TITLE)
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
         assertEquals(COMMONS_VARIANT_PATH, link.state.value.playbackSource?.encodedPath)
+        compose.runOnUiThread {
+            requireNotNull(playerView(window.decorView)?.player).apply {
+                seekTo(8_000L)
+                pause()
+            }
+        }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) {
+            library.entry(COMMONS_PAGE)?.positionMs?.let { it >= 8_000L } == true
+        }
+        compose.onNodeWithText(label(R.string.choose_another_source)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.source_quality_original)).performScrollTo().performClick()
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.playbackSource?.encodedPath == COMMONS_UPLOAD_PATH }
+        assertTrue(link.resumePosition(link.state.value) >= 8_000L)
+        awaitPlayback(link, COMMONS_TITLE, fromPosition = 8_000L)
+        assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
     }
 
     @Test fun browsesAFeedResumesTheQueueAndPlaysTheNextEpisode() {

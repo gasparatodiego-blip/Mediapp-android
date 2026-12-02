@@ -82,17 +82,18 @@ internal class MediappLibrary(
     }
 
     @Synchronized
-    fun record(url: String, title: String?, source: String? = null) {
+    fun record(url: String, title: String?, source: String? = null, previousVariantSource: String? = null) {
         val canonical = storableUrl(url) ?: return
         val current = libraryEntries.value
         val previous = current.firstOrNull { it.url == canonical } ?: LibraryEntry(canonical, null)
-        val keepPosition = source == null || source == previous.resumeSource
+        val keepPosition = source == null || source == previous.resumeSource ||
+            previousVariantSource != null && previousVariantSource == previous.resumeSource
         val entry = previous.copy(
             title = sanitizeWebPageTitle(title) ?: previous.title,
             watched = true,
             lastViewedAtMs = System.currentTimeMillis(),
             durationMs = if (keepPosition) previous.durationMs else 0,
-            resumeSource = previous.resumeSource.takeIf { keepPosition },
+            resumeSource = (source ?: previous.resumeSource).takeIf { keepPosition },
             positionMs = if (keepPosition) previous.positionMs else 0,
         )
         saveEntries(listOf(entry) + current.filterNot { it.url == canonical })
