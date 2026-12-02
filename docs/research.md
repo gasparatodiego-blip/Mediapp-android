@@ -219,3 +219,7 @@ Dopo l’arresto del renderer o il timeout di caricamento, **Analizza senza brow
 ### Formato suggerito nella scelta della sorgente
 
 Quando il nome del file nell’URL indica MP4, WebM, HLS o DASH, Mediapp mostra il formato accanto al dominio nel selettore. Le sorgenti senza un’estensione riconosciuta conservano la dicitura generica. Il nome del file serve alla scelta, mentre la sonda nativa continua a verificare il formato effettivo. [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
+
+### Timeout delle pagine successive di un JSON Feed
+
+Se una pagina successiva non risponde entro il budget del feed, Mediapp annulla la richiesta in attesa e mostra gli episodi delle pagine già lette. Se non ci sono risultati utilizzabili per l’operazione, Mediapp segnala il timeout. I limiti sul numero di pagine e sull’origine di `next_url` restano invariati. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)

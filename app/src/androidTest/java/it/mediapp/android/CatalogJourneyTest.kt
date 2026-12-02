@@ -45,6 +45,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -572,6 +573,43 @@ class CatalogJourneyTest {
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
     }
 
+    @Test fun playsAnEpisodeFromTheLoadedPageWhenTheNextPageStalls() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val releaseResponse = CountDownLatch(1)
+        val continuationRequested = CountDownLatch(1)
+        val client = fixtureClient().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                if (chain.request().url.encodedPath == "/stalled-series-end.json") {
+                    continuationRequested.countDown()
+                    releaseResponse.await(30, TimeUnit.SECONDS)
+                    throw IOException("Fixture request cancelled")
+                }
+                chain.proceed(chain.request())
+            })
+        }.build()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library)
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        try {
+            browseSource("https://publisher.example/stalled-series.json")
+            awaitCatalog(search, SERIES)
+            assertEquals(0L, continuationRequested.count)
+            val card = hasTestTag("remote-search-result:https://publisher.example/serie")
+            compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
+            compose.onNode(hasAnyAncestor(card) and hasText(SERIES)).performClick()
+            compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
+                .performClick()
+            awaitPlayback(link, "Prima")
+            assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
+        } finally {
+            releaseResponse.countDown()
+        }
+    }
+
     @Test fun resumesAWebmEpisodeFromAPaginatedFeedAndPlaysTheNextEpisode() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
@@ -845,6 +883,8 @@ class CatalogJourneyTest {
                         "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]},
                         "videos":{"results":[{"name":"Trailer di collaudo","type":"Trailer","site":"YouTube","key":"abcdefghi_1"}]}}"""
                         .toResponseBody("application/json".toMediaType())
+                    "/stalled-series.json" -> SERIES_SECOND_PAGE.replace("serie-3.json", "stalled-series-end.json")
+                        .toResponseBody("application/feed+json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
                     "/serie-3.json" -> SERIES_THIRD_PAGE.toResponseBody("application/feed+json".toMediaType())

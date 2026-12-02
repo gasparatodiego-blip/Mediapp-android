@@ -10,7 +10,9 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.time.TimeSource
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -43,16 +45,13 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
 
     override suspend fun browse(source: HttpUrl): List<SearchResult> = readFeed(source)
 
-    override suspend fun search(source: HttpUrl, query: String): List<SearchResult> =
-        readFeed(source).filter { result ->
-            result.title.contains(query, ignoreCase = true) ||
-                result.episodes.any { it.title.contains(query, ignoreCase = true) }
-        }
+    override suspend fun search(source: HttpUrl, query: String): List<SearchResult> = readFeed(source, query)
 
-    private suspend fun readFeed(source: HttpUrl): List<SearchResult> {
+    private suspend fun readFeed(source: HttpUrl, query: String? = null): List<SearchResult> {
+        val (items, timedOut) = readFeedItems(source)
         val results = linkedMapOf<HttpUrl, SearchResult>()
         val episodesBySeries = mutableMapOf<HttpUrl, MutableList<CatalogEpisode>>()
-        readFeedItems(source).forEach { element ->
+        items.forEach { element ->
             val item = element.asObject() ?: return@forEach
             val title = sanitizeWebPageTitle(item.stringValue("title")) ?: return@forEach
             val video = item.arrayValue("attachments")?.firstNotNullOfOrNull { attachment ->
@@ -76,38 +75,54 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
                 results.putIfAbsent(video, item.toFeedResult(title, video).copy(directVideo = true))
             }
         }
-        return results.values.map { entry ->
+        val entries = results.values.map { entry ->
             val episodes = episodesBySeries[entry.pageUrl] ?: return@map entry
             entry.copy(episodes = episodes.distinctBy { it.season to it.number }
                 .sortedWith(compareBy(CatalogEpisode::season, CatalogEpisode::number)))
+        }.filter { result ->
+            query == null || result.title.contains(query, ignoreCase = true) ||
+                result.episodes.any { it.title.contains(query, ignoreCase = true) }
         }
+        if (timedOut && entries.isEmpty()) throw SocketTimeoutException("Video feed request timeout")
+        return entries
     }
 
-    private suspend fun readFeedItems(source: HttpUrl): List<JsonElement> {
-        val visited = mutableSetOf<HttpUrl>()
-        val items = mutableListOf<JsonElement>()
-        var page = source
-        repeat(MAX_FEED_PAGES) { index ->
-            if (items.size >= MAX_FEED_ITEMS || !visited.add(page)) return items
-            val response: SearchJsonPage
-            val pageItems: JsonArray
-            try {
-                response = client.getSearchJsonPage(page, FixedRedirectOrigin(source))
-                if (response.json.stringValue("version") !in VIDEO_FEED_VERSIONS) throw SearchIncompatibleException()
-                pageItems = response.json.arrayValue("items") ?: throw SearchIncompatibleException()
-            } catch (error: IOException) {
-                if (index == 0) throw error
-                return items
+    private suspend fun readFeedItems(source: HttpUrl): VideoFeedItems {
+        val started = TimeSource.Monotonic.markNow()
+        var page = readFeedPage(source, source)
+        val visited = mutableSetOf(source, page.url)
+        val items = page.items.take(MAX_FEED_ITEMS).toMutableList()
+
+        // The first page keeps the coordinator's deadline. Stop pagination early enough to return it.
+        repeat(MAX_FEED_PAGES - 1) {
+            if (items.size >= MAX_FEED_ITEMS) return VideoFeedItems(items)
+            val next = page.nextUrl ?: return VideoFeedItems(items)
+            val continuation = MediaUrlPolicy.resolveReference(page.url, next) ?: return VideoFeedItems(items)
+            if (!MediaUrlPolicy.sameOrigin(source, continuation) || !visited.add(continuation)) return VideoFeedItems(items)
+
+            val remainingBudget = VIDEO_FEED_REQUEST_TIMEOUT_MILLIS - started.elapsedNow().inWholeMilliseconds
+            page = try {
+                withTimeoutOrNull(remainingBudget) { readFeedPage(continuation, source) }
+                    ?: return VideoFeedItems(items, timedOut = true)
+            } catch (_: IOException) {
+                return VideoFeedItems(items)
             }
-            if (response.url != page && !visited.add(response.url)) return items
-            items.addAll(pageItems.take(MAX_FEED_ITEMS - items.size))
-            val next = response.json.stringValue("next_url") ?: return items
-            val continuation = MediaUrlPolicy.resolveReference(response.url, next) ?: return items
-            if (!MediaUrlPolicy.sameOrigin(source, continuation)) return items
-            page = continuation
+            if (page.url != continuation && !visited.add(page.url)) return VideoFeedItems(items)
+            items.addAll(page.items.take(MAX_FEED_ITEMS - items.size))
         }
-        return items
+        return VideoFeedItems(items)
     }
+
+    private suspend fun readFeedPage(url: HttpUrl, source: HttpUrl): VideoFeedPage {
+        val (effectiveUrl, json) = client.getSearchJsonPage(url, FixedRedirectOrigin(source))
+        if (json.stringValue("version") !in VIDEO_FEED_VERSIONS) throw SearchIncompatibleException()
+        val items = json.arrayValue("items") ?: throw SearchIncompatibleException()
+        return VideoFeedPage(effectiveUrl, items, json.stringValue("next_url"))
+    }
+
+    private data class VideoFeedItems(val items: List<JsonElement>, val timedOut: Boolean = false)
+
+    private data class VideoFeedPage(val url: HttpUrl, val items: JsonArray, val nextUrl: String?)
 
     private fun JsonObject.toFeedResult(title: String, page: HttpUrl): SearchResult = SearchResult(
         title = title,
@@ -119,6 +134,7 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
 
 private const val MAX_FEED_ITEMS = 120
 private const val MAX_FEED_PAGES = 3
+private const val VIDEO_FEED_REQUEST_TIMEOUT_MILLIS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_000L
 private val VIDEO_FEED_VERSIONS = setOf("https://jsonfeed.org/version/1", "https://jsonfeed.org/version/1.1")
 internal val VIDEO_FEED_MIME_TYPES = setOf(
     "video/mp4", "video/webm", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
