@@ -6,7 +6,22 @@ interface MediaResolver {
     suspend fun resolve(url: HttpUrl): MediaResolution
 }
 
-enum class MediaFormat { MP4, HLS, DASH, WEBM }
+enum class MediaFormat(val displayName: String) {
+    MP4("MP4"),
+    HLS("HLS"),
+    DASH("DASH"),
+    WEBM("WebM"),
+}
+
+/** A filename hint for discovery and display. The native probe still verifies the actual format. */
+internal fun HttpUrl.mediaFormatHint(): MediaFormat? =
+    when (pathSegments.last().substringAfterLast('.', "").lowercase()) {
+        "mp4" -> MediaFormat.MP4
+        "m3u8" -> MediaFormat.HLS
+        "mpd" -> MediaFormat.DASH
+        "webm" -> MediaFormat.WEBM
+        else -> null
+    }
 
 sealed interface VideoQuality {
     data object Original : VideoQuality
