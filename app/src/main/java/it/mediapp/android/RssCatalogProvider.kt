@@ -2,7 +2,12 @@ package it.mediapp.android
 
 import java.io.IOException
 import java.net.URI
+import java.net.SocketTimeoutException
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -11,6 +16,9 @@ import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
 private const val MAX_FEED_BYTES = 256L * 1024
+private const val MAX_FEED_ENTRIES = 120
+private const val MAX_ATOM_PAGES = 3
+private const val ATOM_REQUEST_BUDGET_MS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_000L
 private const val MAX_HTML_HEAD_BYTES = 128L * 1024
 private const val RSS_MIME = "application/rss+xml"
 private const val ATOM_MIME = "application/atom+xml"
@@ -34,17 +42,18 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         read(source).filter { it.title.contains(query, ignoreCase = true) }
 
     private suspend fun read(source: HttpUrl): List<SearchResult> {
+        val started = TimeSource.Monotonic.markNow()
         val origin = FixedRedirectOrigin(source)
         val first = client.readCatalogResponse(source, ACCEPT, origin) { response ->
             response.checkCatalogResponse(source)
             val mime = response.body?.contentType() ?: throw SearchUnsupportedException()
             when {
-                mime.isFeedXml() -> CatalogEntryPoint.Feed(response.feedEntries())
+                mime.isFeedXml() -> CatalogEntryPoint.Feed(response.feedPage())
                 mime.isHtml() -> CatalogEntryPoint.Website(response.declaredFeeds(mime))
                 else -> throw SearchUnsupportedException()
             }
         }
-        if (first is CatalogEntryPoint.Feed) return first.entries
+        if (first is CatalogEntryPoint.Feed) return readFeedEntries(first.page, origin, started)
         val (localFeeds, externalFeeds) = (first as CatalogEntryPoint.Website).feeds
             .partition { MediaUrlPolicy.sameOrigin(source, it) }
         if (localFeeds.isEmpty()) {
@@ -56,10 +65,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         var lastFailure: IOException? = null
         for (feed in localFeeds.take(2)) {
             val entries = try {
-                client.readCatalogResponse(feed, FEED_ACCEPT, origin) { response ->
-                    response.checkCatalogResponse(source)
-                    response.feedEntries()
-                }
+                readFeedEntries(requestFeedPage(feed, origin), origin, started)
             } catch (failure: IOException) {
                 lastFailure = failure
                 continue
@@ -69,6 +75,34 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         }
         if (validFeed) return emptyList()
         throw lastFailure ?: SearchUnsupportedException()
+    }
+
+    private suspend fun requestFeedPage(url: HttpUrl, origin: FixedRedirectOrigin): FeedPage =
+        client.readCatalogResponse(url, FEED_ACCEPT, origin) { response ->
+            response.checkCatalogResponse(origin.url)
+            response.feedPage()
+        }
+
+    private suspend fun readFeedEntries(first: FeedPage, origin: FixedRedirectOrigin, started: TimeMark): List<SearchResult> {
+        var page = first
+        val entries = first.entries.associateByTo(linkedMapOf(), SearchResult::pageUrl)
+        val visited = mutableSetOf(origin.url, first.url)
+        repeat(MAX_ATOM_PAGES - 1) {
+            if (entries.size >= MAX_FEED_ENTRIES) return entries.values.toList()
+            val next = page.next?.takeIf { MediaUrlPolicy.sameOrigin(first.url, it) && visited.add(it) }
+                ?: return entries.values.toList()
+            val remaining = ATOM_REQUEST_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
+            page = try {
+                withTimeoutOrNull(remaining) { requestFeedPage(next, origin) }
+                    ?: throw SocketTimeoutException("Atom continuation timed out")
+            } catch (error: IOException) {
+                if (entries.isEmpty()) throw error
+                return entries.values.toList()
+            }
+            if (page.url != next && !visited.add(page.url)) return entries.values.toList()
+            page.entries.forEach { if (entries.size < MAX_FEED_ENTRIES) entries.putIfAbsent(it.pageUrl, it) }
+        }
+        return entries.values.toList()
     }
 
     private fun Response.declaredFeeds(mime: MediaType): List<HttpUrl> {
@@ -84,7 +118,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             .distinct().toList()
     }
 
-    private fun Response.feedEntries(): List<SearchResult> {
+    private fun Response.feedPage(): FeedPage {
         val body = body ?: throw SearchIncompatibleException()
         val mime = body.contentType()?.takeIf(MediaType::isFeedXml) ?: throw SearchIncompatibleException()
         val source = body.source()
@@ -94,20 +128,23 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         val feedUrl = request.url
         val root = Jsoup.parse(raw, feedUrl.toString(), Parser.xmlParser()).firstElementChild()
             ?: throw SearchIncompatibleException()
-        val entries = when {
+        return when {
             root.normalName() == "rss" && mime.subtype != "atom+xml" -> {
                 val channel = root.childNamed("channel") ?: throw SearchIncompatibleException()
-                channel.children().asSequence().filter { it.normalName() == "item" }.take(120)
-                    .mapNotNull { it.toRssResult(feedUrl) }
+                val entries = channel.children().asSequence().filter { it.normalName() == "item" }.take(MAX_FEED_ENTRIES)
+                    .mapNotNull { it.toRssResult(feedUrl) }.distinctBy(SearchResult::pageUrl).toList()
+                FeedPage(feedUrl, entries)
             }
             root.isAtom("feed") && mime.subtype != "rss+xml" -> {
                 val base = root.atomBase(feedUrl.toUri())
-                root.children().asSequence().filter { it.isAtom("entry") }.take(120)
-                    .mapNotNull { it.toAtomResult(feedUrl, base) }
+                val entries = root.children().asSequence().filter { it.isAtom("entry") }.take(MAX_FEED_ENTRIES)
+                    .mapNotNull { it.toAtomResult(feedUrl, base) }.distinctBy(SearchResult::pageUrl).toList()
+                val next = root.children().asSequence().filter { it.isAtom("link") && it.atomRelation() == "next" }
+                    .firstNotNullOfOrNull { it.atomLink(base) }
+                FeedPage(feedUrl, entries, next)
             }
             else -> throw SearchIncompatibleException()
         }
-        return entries.distinctBy(SearchResult::pageUrl).toList()
     }
 
     private fun Element.toAtomResult(feedUrl: HttpUrl, feedBase: URI?): SearchResult? {
@@ -137,7 +174,10 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         resolveAtomReference(atomBase(base), attr("href"))?.toString()?.let(MediaUrlPolicy::parse)
 
     private fun resolveAtomReference(base: URI?, value: String): URI? {
+        if (value.isBlank()) return null
         val reference = runCatching { URI(value) }.getOrNull() ?: return null
+        // URI.resolve drops the filename when the reference changes only the query.
+        if (value.startsWith('?')) return base?.toString()?.toHttpUrlOrNull()?.resolve(value)?.toUri()
         return if (reference.isAbsolute) reference else base?.resolve(reference)
     }
 
@@ -163,8 +203,10 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
 
     private fun Element.childNamed(name: String): Element? = children().firstOrNull { it.normalName() == name }
 
+    private data class FeedPage(val url: HttpUrl, val entries: List<SearchResult>, val next: HttpUrl? = null)
+
     private sealed interface CatalogEntryPoint {
-        data class Feed(val entries: List<SearchResult>) : CatalogEntryPoint
+        data class Feed(val page: FeedPage) : CatalogEntryPoint
         data class Website(val feeds: List<HttpUrl>) : CatalogEntryPoint
     }
 }

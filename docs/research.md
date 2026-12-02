@@ -231,3 +231,5 @@ La libreria conserva le dieci code di episodi salvate più di recente, ciascuna 
 ### Cataloghi Atom autorizzati
 
 Mediapp riconosce i feed Atom configurati direttamente o dichiarati da una pagina HTTPS con un link `rel=alternate`. Usa gli allegati video `enclosure` con un tipo supportato e mantiene i collegamenti alle pagine della stessa origine del feed. La risoluzione delle URL relative rispetta `xml:base`. I feed dichiarati su un altro dominio richiedono la configurazione separata prevista per RSS. La riproduzione passa dalla sonda HTTPS e da Media3. [RFC 4287](https://www.rfc-editor.org/rfc/rfc4287.html)
+
+Per i feed Atom paginati, Mediapp segue `rel=next` fino a tre pagine complessive sulla stessa origine HTTPS. Deduplica gli URL dei risultati e conserva le voci accumulate se una pagina successiva scade o non risponde correttamente. [RFC 5005](https://www.rfc-editor.org/rfc/rfc5005.html#section-3)

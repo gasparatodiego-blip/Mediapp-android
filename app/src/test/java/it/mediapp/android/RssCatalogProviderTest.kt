@@ -1,6 +1,11 @@
 package it.mediapp.android
 
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -106,6 +111,82 @@ class RssCatalogProviderTest {
         assertEquals(listOf(page.url, "https://publisher.example/episodes.atom"), requests)
         assertEquals(SearchSourceStatus.Found, report.sources.single().status)
         assertEquals(listOf("/fixture.mp4", "/episodes/42"), report.results.map { it.pageUrl.encodedPath })
+    }
+
+    @Test fun followsQueryOnlyAtomContinuationAndDeduplicatesEpisodes() = runBlocking {
+        val feed = SavedSource("https://publisher.example/catalog/videos.atom")
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) {
+            val page = when (requests.size) {
+                1 -> atomPage("?page=2", "first")
+                2 -> atomPage("?page=3", "first", "second")
+                else -> atomPage("?page=4", "third")
+            }
+            page to "application/atom+xml"
+        }
+
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(feed)
+
+        assertEquals(listOf(feed.url, "${feed.url}?page=2", "${feed.url}?page=3"), requests)
+        assertEquals(listOf("first", "second", "third"), report.results.map(SearchResult::title))
+    }
+
+    @Test fun preservesLoadedAtomEpisodesWhenContinuationTimesOut() = runBlocking {
+        val requests = mutableListOf<String>()
+        val releaseResponse = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val client = fixture(requests) { path ->
+            if (path == "/next.atom") {
+                releaseResponse.await(25, TimeUnit.SECONDS)
+                throw IOException("Fixture response released")
+            }
+            atomPage("/next.atom", "first") to "application/atom+xml"
+        }.newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.encodedPath == "/next.atom") cancelled.countDown()
+            }
+        }).build()
+
+        val report = try {
+            SearchCoordinator(publicSearchProviders(client)).browse(source)
+        } finally {
+            releaseResponse.countDown()
+        }
+
+        assertEquals(listOf(source.url, "https://publisher.example/next.atom"), requests)
+        assertTrue(cancelled.await(2, TimeUnit.SECONDS))
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(listOf("first"), report.results.map(SearchResult::title))
+    }
+
+    @Test fun stopsAtomContinuationThatLinksBackToTheFirstPage() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) { path ->
+            (if (path == "/") atomPage("/next.atom", "first") else atomPage("/", "second")) to "application/atom+xml"
+        }
+
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(source)
+
+        assertEquals(listOf(source.url, "https://publisher.example/next.atom"), requests)
+        assertEquals(listOf("first", "second"), report.results.map(SearchResult::title))
+    }
+
+    @Test fun rejectsCrossOriginAtomContinuation() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) { atomPage("https://another.example/next.atom", "first") to "application/atom+xml" }
+
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(source)
+
+        assertEquals(listOf(source.url), requests)
+        assertEquals(listOf("first"), report.results.map(SearchResult::title))
+    }
+
+    private fun atomPage(next: String, vararg titles: String): String = buildString {
+        append("""<feed xmlns="http://www.w3.org/2005/Atom"><link rel="next" href="$next"/>""")
+        titles.forEach { title ->
+            append("""<entry><title>$title</title><link rel="enclosure" type="video/mp4" href="/$title.mp4"/></entry>""")
+        }
+        append("</feed>")
     }
 
     @Test fun leavesAnUnrelatedWebsiteUnsupported() = runBlocking {
