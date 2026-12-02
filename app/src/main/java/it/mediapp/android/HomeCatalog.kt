@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -47,6 +49,7 @@ internal fun LazyListScope.homeCatalogItems(
     onBrowseSource: (SavedSource) -> Unit,
     onSelect: (SearchResult) -> Unit,
     selectedSource: String? = null,
+    platforms: (@Composable () -> Unit)? = null,
 ) {
     val populatedSources = state.titlesBySource.filter { (source, entries) ->
         entries.isNotEmpty() && (selectedSource == null || source.url == selectedSource)
@@ -60,6 +63,7 @@ internal fun LazyListScope.homeCatalogItems(
             )
         }
     }
+    if (platforms != null) item(key = "home-platform-discovery") { platforms() }
     val (series, films) = state.results.filter { !it.webPage && selectedSource == null }
         .partition { it.episodes.isNotEmpty() }
     if (films.isNotEmpty()) item(key = "home-catalog-films") {
@@ -109,7 +113,7 @@ internal fun HomeCatalogControls(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.home_discover),
+                    stringResource(R.string.home_your_sources),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { heading() },
@@ -239,11 +243,7 @@ internal fun CinemaLibraryShelf(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
+            HomeShelfHeading(stringResource(title), Modifier.weight(1f))
             TextButton(onClick = onBrowse) { Text(stringResource(R.string.home_see_all)) }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -286,6 +286,15 @@ internal fun CinemaLibraryShelf(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun HomeShelfHeading(title: String, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 4.dp, height = 20.dp).clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.primary))
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
     }
 }
 

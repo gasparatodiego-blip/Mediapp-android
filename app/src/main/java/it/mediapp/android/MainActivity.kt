@@ -37,6 +37,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -55,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -123,6 +125,29 @@ internal fun MediappScreen(
     val sourceImporter = remember(client) { SourceListImporter(client) }
     val context = LocalContext.current.applicationContext
     val metadata = remember(context, client) { CatalogMetadataSession(context, client) }
+    val refreshScope = rememberCoroutineScope()
+    val sourceLists by library.sourceLists.collectAsStateWithLifecycle()
+    var syncingLists by remember { mutableStateOf(false) }
+    var failedLists by remember { mutableStateOf<Int?>(null) }
+    val refreshSources: () -> Unit = {
+        if (!syncingLists) {
+            syncingLists = true
+            refreshScope.launch {
+                try {
+                    val before = library.sources.value
+                    failedLists = sourceImporter.refreshLists(library)
+                    val refreshed = library.sources.value
+                    if (refreshed != before) searchModel.resetResults()
+                    searchModel.loadHomeCatalog(refreshed, refresh = true)
+                } finally {
+                    syncingLists = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(library) {
+        if (library.sourceLists.value.isNotEmpty()) refreshSources()
+    }
     MaterialTheme(
         colorScheme = MediaHubColors,
     ) {
@@ -175,7 +200,11 @@ internal fun MediappScreen(
                         scanning = scanRequested,
                         searchState = searchState,
                         homeCatalog = homeCatalog,
-                        onRefreshHomeCatalog = { searchModel.loadHomeCatalog(sources, refresh = true) },
+                        onRefreshHomeCatalog = refreshSources,
+                        sourceLists = sourceLists,
+                        syncingLists = syncingLists,
+                        failedLists = failedLists,
+                        onDetachSourceList = library::detachSourceList,
                         onSearch = { query -> searchModel.search(query, sources.filter(SavedSource::enabled)) },
                         onCancelSearch = searchModel::cancelSearch,
                         canBrowseCatalog = searchModel::canBrowse,

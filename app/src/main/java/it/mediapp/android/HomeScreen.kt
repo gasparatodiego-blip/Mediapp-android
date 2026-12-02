@@ -104,6 +104,10 @@ internal fun HomeScreen(
     homeCatalog: HomeCatalogState = HomeCatalogState(),
     onRefreshHomeCatalog: () -> Unit = {},
     metadata: CatalogMetadataSession? = null,
+    sourceLists: List<String> = emptyList(),
+    syncingLists: Boolean = false,
+    failedLists: Int? = null,
+    onDetachSourceList: (String) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var selectedPlatform by rememberSaveable { mutableStateOf<StreamingPlatform?>(null) }
@@ -331,16 +335,17 @@ internal fun HomeScreen(
                                     onRefresh = onRefreshHomeCatalog,
                                 )
                             }
+                            val browsePlatforms: (@Composable () -> Unit)? = if (metadata != null) {
+                                { PlatformTiles(explorePlatform) }
+                            } else null
                             homeCatalogItems(
                                 catalog, artworkClient, onRefreshHomeCatalog,
                                 onManageSources = { changeTab(HomeTab.Sources) },
                                 onBrowseSource = browseSource,
                                 onSelect = { selectedTitle = it },
                                 selectedSource = visibleSourceFilter,
+                                platforms = browsePlatforms,
                             )
-                            if (metadata != null) item(key = "home-platform-discovery") {
-                                PlatformTiles(explorePlatform)
-                            }
                             val personalShelves = listOf(
                                 Triple(R.string.home_your_library, sourceContent.saved, HomeTab.Library),
                                 Triple(R.string.home_tab_favorites, sourceContent.favorites, HomeTab.Favorites),
@@ -403,6 +408,28 @@ internal fun HomeScreen(
                                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                     }
                                     sourceResult?.let { Text(sourceAddMessage(it)) }
+                                }
+                            }
+                            if (sourceLists.isNotEmpty()) item(key = "connected-source-lists") {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SectionTitle(R.string.source_lists_title)
+                                    sourceLists.forEach { list ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(list, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                            TextButton(onClick = { onDetachSourceList(list) }, enabled = !syncingLists && !addingSource) {
+                                                Text(stringResource(R.string.source_lists_detach))
+                                            }
+                                        }
+                                    }
+                                    OutlinedButton(onClick = onRefreshHomeCatalog, enabled = !syncingLists) {
+                                        Text(stringResource(R.string.source_lists_refresh))
+                                    }
+                                    if (syncingLists) {
+                                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    } else if (failedLists != null) {
+                                        Text(stringResource(if (failedLists == 0) R.string.source_lists_refreshed
+                                        else R.string.source_lists_failure))
+                                    }
                                 }
                             }
                             item {

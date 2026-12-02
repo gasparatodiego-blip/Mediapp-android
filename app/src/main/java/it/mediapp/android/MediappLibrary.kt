@@ -43,12 +43,23 @@ internal class MediappLibrary(
     )
     val entries = libraryEntries.asStateFlow()
 
+    private val sourceRecords = (read(SOURCES_KEY) ?: read(PREVIOUS_SOURCES_KEY)).orEmpty().lines()
     private val savedSources = MutableStateFlow(
-        (read(SOURCES_KEY) ?: read(PREVIOUS_SOURCES_KEY)).orEmpty().lineSequence().mapNotNull { line ->
+        sourceRecords.mapNotNull { line ->
             storableUrl(line.substringBefore('\t'))?.let { SavedSource(it, !line.endsWith("\t0")) }
         }.distinctBy(SavedSource::url).take(MAX_SAVED_SOURCES).toList(),
     )
     val sources = savedSources.asStateFlow()
+    private var listMembers = sourceRecords.filter { it.startsWith("@list\t") }
+        .mapNotNull { storableUrl(it.substringAfter('\t')) }.associateWith { list ->
+            sourceRecords.mapNotNull { line ->
+                line.takeIf { it.startsWith("@member\t$list\t") }?.substringAfterLast('\t')?.let(::storableUrl)
+            }.toSet()
+        }
+    private var managedSources = sourceRecords.filter { it.startsWith("@managed\t") }
+        .mapNotNull { storableUrl(it.substringAfter('\t')) }.toSet()
+    private val savedSourceLists = MutableStateFlow(listMembers.keys.toList())
+    val sourceLists = savedSourceLists.asStateFlow()
     private var storedEpisodeQueue = read(EPISODE_QUEUE_KEY)?.let(::parseEpisodeQueue)
 
     @Synchronized
@@ -134,6 +145,36 @@ internal class MediappLibrary(
     @Synchronized
     fun addSources(urls: List<String>): SourceBatchResult {
         val current = savedSources.value
+        val (updated, result) = mergeSources(current, urls)
+        val addedManually = updated.drop(current.size).map(SavedSource::url)
+        saveSources(updated, managed = managedSources - addedManually.toSet())
+        return result
+    }
+
+    @Synchronized
+    fun applySourceList(list: String, urls: List<String>): SourceBatchResult {
+        val previous = listMembers[list].orEmpty()
+        val incoming = urls.mapNotNull(::storableUrl).toSet()
+        val otherMembers = listMembers.filterKeys { it != list }.values.flatten().toSet()
+        val retired = (previous - incoming - otherMembers).intersect(managedSources)
+        val current = savedSources.value.filterNot { it.url in retired }
+        val manuallyRemoved = previous - savedSources.value.mapTo(mutableSetOf(), SavedSource::url)
+        val (updated, counts) = mergeSources(current, urls.filterNot { storableUrl(it) in manuallyRemoved })
+        val accepted = updated.mapTo(mutableSetOf(), SavedSource::url)
+        val updatedMembers = listMembers + (list to incoming.intersect(accepted + manuallyRemoved))
+        val updatedManaged = (managedSources - retired) + (accepted - current.mapTo(mutableSetOf(), SavedSource::url))
+        saveSources(updated, updatedMembers, updatedManaged)
+        return counts
+    }
+
+    @Synchronized
+    fun detachSourceList(list: String) {
+        val remaining = listMembers - list
+        val stillManaged = managedSources.intersect(remaining.values.flatten().toSet())
+        saveSources(savedSources.value, remaining, stillManaged)
+    }
+
+    private fun mergeSources(current: List<SavedSource>, urls: List<String>): Pair<List<SavedSource>, SourceBatchResult> {
         val known = current.mapTo(mutableSetOf(), SavedSource::url)
         val additions = mutableListOf<SavedSource>()
         var duplicate = 0
@@ -148,8 +189,7 @@ internal class MediappLibrary(
                 else -> additions.add(SavedSource(canonical))
             }
         }
-        if (additions.isNotEmpty()) saveSources(current + additions)
-        return SourceBatchResult(additions.size, duplicate, invalid, overLimit)
+        return (current + additions) to SourceBatchResult(additions.size, duplicate, invalid, overLimit)
     }
 
     @Synchronized
@@ -179,10 +219,25 @@ internal class MediappLibrary(
         libraryEntries.value = updated
     }
 
-    private fun saveSources(updated: List<SavedSource>) {
-        if (savedSources.value == updated) return
-        write(SOURCES_KEY, updated.joinToString("\n") { if (it.enabled) it.url else "${it.url}\t0" })
+    private fun saveSources(
+        updated: List<SavedSource>,
+        members: Map<String, Set<String>> = listMembers,
+        managed: Set<String> = managedSources,
+    ) {
+        if (savedSources.value == updated && listMembers == members && managedSources == managed) return
+        val records = buildList {
+            updated.forEach { add(if (it.enabled) it.url else "${it.url}\t0") }
+            members.forEach { (list, urls) ->
+                add("@list\t$list")
+                urls.forEach { add("@member\t$list\t$it") }
+            }
+            managed.forEach { add("@managed\t$it") }
+        }
+        write(SOURCES_KEY, records.joinToString("\n"))
+        listMembers = members
+        managedSources = managed
         savedSources.value = updated
+        savedSourceLists.value = members.keys.toList()
     }
 
     companion object {
