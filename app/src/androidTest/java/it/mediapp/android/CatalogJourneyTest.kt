@@ -270,8 +270,8 @@ class CatalogJourneyTest {
         }
     }
 
-    @Test fun playsAWebmDeclaredByAnAuthorizedHtmlPage() {
-        val url = "https://publisher.example/webm-demo.html"
+    @Test fun distinguishesHtmlVideoCandidatesByFormatAndPlaysWebm() {
+        val url = "https://publisher.example/formats-demo.html"
         val title = "Video WebM autorizzato"
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
@@ -285,6 +285,15 @@ class CatalogJourneyTest {
         compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
 
         compose.onNodeWithText(label(R.string.analyze)).performScrollTo().performClick()
+        val host = "publisher.example"
+        val webm = compose.activity.getString(R.string.source_option_with_format, 2, "WebM", host)
+        val mp4 = compose.activity.getString(R.string.source_option_with_format, 1, "MP4", host)
+        val unknown = compose.activity.getString(R.string.source_option, 3, host)
+        val webmButton = compose.onNodeWithText(webm)
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { webmButton.fetchSemanticsNode() }.isSuccess }
+        compose.onNodeWithText(mp4).assertExists()
+        compose.onNodeWithText(unknown).assertExists()
+        webmButton.performScrollTo().performClick()
         awaitPlayback(link, title)
         assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
         assertEquals(url, link.state.value.libraryUrl)
@@ -810,6 +819,12 @@ class CatalogJourneyTest {
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
+                    "/formats-demo.html" -> """<title>Video WebM autorizzato</title>
+                        <video preload="none">
+                            <source src="/fixture.mp4" type="video/mp4">
+                            <source src="/prima.webm" type="video/webm">
+                            <source src="/video">
+                        </video>""".toResponseBody("text/html".toMediaType())
                     "/webm-demo.html", "/episodes/42" -> """<title>Video WebM autorizzato</title>
                         <video preload="none"><source src="/prima.webm" type="video/webm; codecs=vp8"></video>"""
                         .toResponseBody("text/html".toMediaType())

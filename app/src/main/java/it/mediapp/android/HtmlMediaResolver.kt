@@ -129,13 +129,10 @@ private fun extractSecureOpenGraphVideo(document: Document): List<HttpUrl> {
     val candidate = secureTags.singleOrNull() ?: videoRoots.singleOrNull() ?: return emptyList()
     val url = MediaUrlPolicy.parse(candidate.attr("content")) ?: return emptyList()
     val hasMime = type.substringBefore(';').isNotBlank()
-    return if (secureTags.isNotEmpty() || hasMime || url.hasSupportedMediaExtension()) listOf(url) else emptyList()
+    return if (secureTags.isNotEmpty() || hasMime || url.mediaFormatHint() != null) listOf(url) else emptyList()
 }
 
 private fun isPlausibleMediaType(value: String): Boolean {
     val type = value.substringBefore(';').trim().lowercase()
     return type.isEmpty() || type in SUPPORTED_MEDIA_TYPES
 }
-
-private fun HttpUrl.hasSupportedMediaExtension(): Boolean =
-    pathSegments.last().substringAfterLast('.', "").lowercase() in setOf("mp4", "webm", "m3u8", "mpd")

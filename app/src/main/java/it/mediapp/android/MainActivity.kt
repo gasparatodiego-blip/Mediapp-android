@@ -430,7 +430,14 @@ private fun LinkScreen(
                             val label = when (val quality = state.qualities[candidate]) {
                                 VideoQuality.Original -> stringResource(R.string.source_quality_original)
                                 is VideoQuality.Resolution -> stringResource(R.string.source_quality_light, quality.height)
-                                null -> stringResource(R.string.source_option, index + 1, candidate.host)
+                                null -> {
+                                    val hint = candidate.mediaFormatHint()
+                                    if (hint != null) {
+                                        stringResource(R.string.source_option_with_format, index + 1, hint.displayName, candidate.host)
+                                    } else {
+                                        stringResource(R.string.source_option, index + 1, candidate.host)
+                                    }
+                                }
                             }
                             Text(label)
                         }

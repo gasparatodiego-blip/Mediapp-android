@@ -215,3 +215,7 @@ Il resolver HTML nativo include le sorgenti WebM dichiarate nel video HTML o nei
 ### Recupero se la WebView si arresta o il caricamento scade
 
 Dopo l’arresto del renderer o il timeout di caricamento, **Analizza senza browser** passa al resolver nativo l’ultima pagina HTTPS già accettata della stessa origine. L’azione richiede un tocco esplicito. Se la sonda riceve un diniego, mostra l’errore di accesso senza riaprire automaticamente la WebView. Usa il normale controllo di rete e del formato di Mediapp senza trasferire cookie o autorizzazioni dalla WebView. Pagine che dipendono da script o dalla sessione possono ancora richiedere **Riprova** nella WebView. [WebViewClient.onRenderProcessGone](https://developer.android.com/reference/android/webkit/WebViewClient#onRenderProcessGone(android.webkit.WebView,%20android.webkit.RenderProcessGoneDetail))
+
+### Formato suggerito nella scelta della sorgente
+
+Quando il nome del file nell’URL indica MP4, WebM, HLS o DASH, Mediapp mostra il formato accanto al dominio nel selettore. Le sorgenti senza un’estensione riconosciuta conservano la dicitura generica. Il nome del file serve alla scelta, mentre la sonda nativa continua a verificare il formato effettivo. [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)

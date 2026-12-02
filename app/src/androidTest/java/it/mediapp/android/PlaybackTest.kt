@@ -137,12 +137,12 @@ class PlaybackTest {
                 "wetboew-demos/multimedia/multimedia-en.html",
         )
         val host = "wet-boew.github.io"
-        val second = hasText(compose.activity.getString(R.string.source_option, 2, host))
-        val first = compose.onNodeWithText(compose.activity.getString(R.string.source_option, 1, host))
+        val first = hasText(compose.activity.getString(R.string.source_option_with_format, 1, "WebM", host))
+        val mp4 = compose.onNodeWithText(compose.activity.getString(R.string.source_option_with_format, 2, "MP4", host))
         compose.waitUntil(timeoutMillis = 30_000) {
-            compose.onAllNodes(second).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty()
         }
-        first.performScrollTo().performClick()
+        mp4.performScrollTo().performClick()
         assertVideoPlays()
     }
 

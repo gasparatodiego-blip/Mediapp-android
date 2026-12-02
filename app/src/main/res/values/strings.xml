@@ -9,6 +9,7 @@
     <string name="cancel">Annulla</string>
     <string name="choose_another_source">Cambia sorgente video</string>
     <string name="choose_source">Scegli una sorgente video</string>
+    <string name="source_option_with_format">Sorgente %1$d (%2$s) — %3$s</string>
     <string name="source_option">Sorgente %1$d — %2$s</string>
     <string name="source_quality_original">Originale</string>
     <string name="source_quality_light">Versione leggera (%1$dp)</string>
