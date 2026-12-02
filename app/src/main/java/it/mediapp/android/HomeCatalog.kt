@@ -46,12 +46,18 @@ internal fun LazyListScope.homeCatalogItems(
     onManageSources: () -> Unit,
     onSelect: (SearchResult) -> Unit,
 ) {
-    val (series, films) = state.results.partition { it.episodes.isNotEmpty() }
+    val (webPages, playable) = state.results.partition(SearchResult::webPage)
+    val (series, films) = playable.partition { it.episodes.isNotEmpty() }
     if (films.isNotEmpty()) item(key = "home-catalog-films") {
-        CatalogShelf(R.string.home_catalog_films, films, artworkClient, onSelect)
+        CatalogShelf(stringResource(R.string.home_catalog_films), films, artworkClient, onSelect)
     }
     if (series.isNotEmpty()) item(key = "home-catalog-series") {
-        CatalogShelf(R.string.home_catalog_series, series, artworkClient, onSelect)
+        CatalogShelf(stringResource(R.string.home_catalog_series), series, artworkClient, onSelect)
+    }
+    webPages.groupBy { it.pageUrl.host }.forEach { (host, entries) ->
+        item(key = "home-website:$host") {
+            CatalogShelf(stringResource(R.string.home_catalog_from_site, host), entries, artworkClient, onSelect)
+        }
     }
     val notices = state.sourceReports.filter { it.status != SearchSourceStatus.Found }
     if (state.loading || state.results.isEmpty() || notices.isNotEmpty()) {
@@ -89,14 +95,14 @@ internal fun LazyListScope.homeCatalogItems(
 
 @Composable
 private fun CatalogShelf(
-    title: Int,
+    title: String,
     results: List<SearchResult>,
     artworkClient: OkHttpClient?,
     onSelect: (SearchResult) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            stringResource(title),
+            title,
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() },
         )
@@ -162,7 +168,7 @@ internal fun CinemaFeature(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onPlay != null) {
-                    Button(onClick = onPlay) { Text(stringResource(R.string.search_catalog_play)) }
+                    Button(onClick = onPlay) { Text(stringResource(result.catalogActionLabel())) }
                     TextButton(onClick = onShowDetails, modifier = Modifier.testTag("home_hero_details")) {
                         Text(stringResource(R.string.home_view_details), color = Color.White)
                     }

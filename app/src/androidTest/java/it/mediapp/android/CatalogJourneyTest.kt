@@ -116,11 +116,14 @@ class CatalogJourneyTest {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests.add(request.url.toString())
-            if (request.url.toString() != empty) throw IOException("Fixture unavailable")
+            val body = when (request.url.toString()) {
+                empty -> """{"version":"https://jsonfeed.org/version/1.1","items":[]}"""
+                    .toResponseBody("application/feed+json".toMediaType())
+                unsupported -> "<html><title>Sito senza feed</title></html>".toResponseBody("text/html".toMediaType())
+                else -> throw IOException("Fixture unavailable")
+            }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
-                .body("""{"version":"https://jsonfeed.org/version/1.1","items":[]}"""
-                    .toResponseBody("application/feed+json".toMediaType()))
-                .build()
+                .body(body).build()
         }.build()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
@@ -137,7 +140,7 @@ class CatalogJourneyTest {
             state.sourceReports.associate { it.source.url to it.status },
         )
         assertTrue(state.results.isEmpty())
-        assertEquals(setOf(empty, offline), requests.toSet())
+        assertEquals(setOf(empty, offline, unsupported), requests.toSet())
         compose.onNodeWithTag("home_hero").assertDoesNotExist()
         compose.onNodeWithText(oldTitle).assertDoesNotExist()
         assertEquals(12_000L, library.entry(PAGE)?.positionMs)
@@ -145,6 +148,36 @@ class CatalogJourneyTest {
         val missingAdapter = hasText(label(R.string.home_catalog_source_unsupported))
         content.performScrollToNode(missingAdapter)
         compose.onNode(missingAdapter).assertIsDisplayed()
+    }
+
+    @Test fun discoversRssFromASavedWebsiteAndPlaysItsEnclosure() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://publisher.example/rss-demo"))
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.size == 2 }
+        val catalog = search.homeCatalog.value
+        assertTrue(catalog.results.any { it.webPage })
+        assertTrue(catalog.results.any { it.directVideo })
+        assertTrue(search.canBrowse(library.sources.value.single()))
+
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val page = hasTestTag("home-poster:https://publisher.example/episodes/42")
+        content.performScrollToNode(page)
+        compose.onNode(page).performClick()
+        compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.web_session_open_site))).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.search_catalog_close)).performClick()
+        content.performScrollToNode(hasTestTag("home_hero"))
+        compose.onNode(hasAnyAncestor(hasTestTag("home_hero")) and hasText(label(R.string.search_catalog_play)))
+            .performClick()
+        awaitPlayback(link, "Video RSS di collaudo")
+        assertEquals("https://publisher.example/fixture.mp4", link.state.value.libraryUrl)
     }
 
     @Test fun showsSavedCatalogArtworkAndPlaysFromHome() {
@@ -521,6 +554,14 @@ class CatalogJourneyTest {
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
+                    "/rss-demo" -> """<html><head><link rel="alternate" type="application/rss+xml" href="/episodes.rss"></head></html>"""
+                        .toResponseBody("text/html".toMediaType())
+                    "/episodes.rss" -> """<rss version="2.0"><channel>
+                        <item><title>Video RSS di collaudo</title><enclosure type="video/mp4" url="/fixture.mp4"/></item>
+                        <item><title>Episodio sul sito</title><link>/episodes/42</link>
+                            <enclosure type="image/png" url="/artwork.png"/></item>
+                        </channel></rss>""".toResponseBody("application/rss+xml".toMediaType())
+                    "/artwork.png" -> poster.toResponseBody("image/png".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4",
                     COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {

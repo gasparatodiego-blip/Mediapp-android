@@ -141,8 +141,11 @@ internal fun HomeScreen(
         mediaHubContent(library.filter { it.url in sourceUrls })
     }
     val openCatalogTitle: (SearchResult) -> Unit = { result ->
-        if (result.directVideo) onPlayDeclaredVideo(result)
-        else onOpenCatalogLink(result.pageUrl.toString())
+        when {
+            result.directVideo -> onPlayDeclaredVideo(result)
+            result.webPage -> onBrowseLink(result.pageUrl.toString())
+            else -> onOpenCatalogLink(result.pageUrl.toString())
+        }
     }
     val pasteLink = {
         val clip = clipboard.primaryClip
@@ -333,6 +336,7 @@ internal fun HomeScreen(
                             remoteQuery, { remoteQuery = it }, searchState, hasEnabledSources,
                             submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
                             artworkClient, onBrowseCatalog, onOpenCatalogLink, onPlayDeclaredVideo, onPlayEpisodes,
+                            onOpenWebPage = onBrowseLink,
                         )
                         HomeTab.Sources -> {
                             item { LinkEntryCard(linkInput, { linkInput = it }, openInput, pasteLink) {
@@ -448,7 +452,8 @@ internal fun HomeScreen(
                                             onBrowseCatalog(source)
                                             changeTab(HomeTab.Search)
                                         }) { Text(stringResource(R.string.search_catalog_browse)) }
-                                    } else if (source.enabled) {
+                                    }
+                                    if (source.enabled) {
                                         TextButton(onClick = { onBrowseLink(source.url) }) {
                                             Text(stringResource(R.string.web_session_open_site))
                                         }

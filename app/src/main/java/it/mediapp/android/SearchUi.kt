@@ -60,6 +60,7 @@ internal fun LazyListScope.remoteSearchItems(
     onPlayCatalogItem: (String) -> Unit = onOpen,
     onPlayDeclaredVideo: (SearchResult) -> Unit = { onOpen(it.pageUrl.toString()) },
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
+    onOpenWebPage: (String) -> Unit = onOpen,
 ) {
     item(key = "remote-search-input") {
         RemoteSearchInput(input, onInputChange, state, hasSources, onSubmit)
@@ -104,12 +105,15 @@ internal fun LazyListScope.remoteSearchItems(
         items(report.results, key = { "remote-search-result:${it.pageUrl}" }) { result ->
             val url = result.pageUrl.toString()
             val playFromCatalog = state.catalog != null || result.catalogPlayback
-            val showDetails = playFromCatalog || result.directVideo || result.episodes.isNotEmpty()
+            val showDetails = playFromCatalog || result.directVideo || result.webPage || result.episodes.isNotEmpty()
             SearchResultCard(
                 result, {
-                    if (result.directVideo) onPlayDeclaredVideo(result)
-                    else if (playFromCatalog) onPlayCatalogItem(url)
-                    else onOpen(url)
+                    when {
+                        result.directVideo -> onPlayDeclaredVideo(result)
+                        result.webPage -> onOpenWebPage(url)
+                        playFromCatalog -> onPlayCatalogItem(url)
+                        else -> onOpen(url)
+                    }
                 },
                 library.firstOrNull { it.url == url },
                 onToggleSaved, onToggleFavorite, showCatalogDetails = showDetails,
@@ -285,7 +289,7 @@ internal fun CatalogDetailsDialog(
                 Button(onClick = {
                     onDismiss()
                     onOpen()
-                }) { Text(stringResource(R.string.search_catalog_play)) }
+                }) { Text(stringResource(result.catalogActionLabel())) }
             }
         },
         dismissButton = {
@@ -350,3 +354,6 @@ internal fun SearchSourceSuggestions(sources: List<SavedSource>, onAdd: (String)
         }
     }
 }
+
+internal fun SearchResult.catalogActionLabel(): Int =
+    if (webPage) R.string.web_session_open_site else R.string.search_catalog_play
