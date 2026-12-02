@@ -37,6 +37,8 @@ import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
 import okhttp3.Dns
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -248,10 +250,11 @@ class CatalogJourneyTest {
         }
     }
 
-    @Test fun opensRssEpisodeDirectlyAndClosesToHome() {
+    @Test fun opensCatalogEpisodeDirectlyAndClosesToHome() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        check(library.addSource("https://publisher.example/rss-web-entry"))
+        val catalogUrl = "https://publisher.example/catalog".toHttpUrl()
+        check(library.addSource(catalogUrl.toString()))
         val client = fixtureClient().newBuilder()
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> =
@@ -259,10 +262,17 @@ class CatalogJourneyTest {
             }).build()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
-        val providers = publicSearchProviders(client)
+        val episode = "https://publisher.example/episodes/42".toHttpUrl()
+        val providers = listOf(object : CatalogProvider {
+            override fun supports(source: HttpUrl) = supportsCatalog(source)
+            override fun supportsCatalog(source: HttpUrl) = source == catalogUrl
+            override suspend fun search(source: HttpUrl, query: String) = browse(source)
+            override suspend fun browse(source: HttpUrl) =
+                listOf(SearchResult("Episodio sul sito", episode, webPage = true))
+        })
         val search = SearchViewModel(SearchCoordinator(providers))
         val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
-        val url = "https://publisher.example/episodes/42"
+        val url = episode.toString()
         val title = "Pagina episodio di collaudo"
         compose.setContent {
             MediappScreen(link, search, SourceScanner(resolver), client, window, webFixtureResponse = { request ->
@@ -665,12 +675,6 @@ class CatalogJourneyTest {
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
-                    "/rss-web-entry" -> """<html><head><link rel="alternate" type="application/rss+xml" href="/episode-web.rss"></head></html>"""
-                        .toResponseBody("text/html".toMediaType())
-                    "/episode-web.rss" -> """<rss version="2.0"><channel>
-                        <item><title>Episodio sul sito</title><link>/episodes/42</link>
-                            <enclosure type="image/png" url="/artwork.png"/></item>
-                        </channel></rss>""".toResponseBody("application/rss+xml".toMediaType())
                     "/rss-demo" -> """<html><head><link rel="alternate" type="application/rss+xml" href="/episodes.rss"></head></html>"""
                         .toResponseBody("text/html".toMediaType())
                     "/episodes.rss" -> """<rss version="2.0"><channel>
