@@ -372,7 +372,7 @@ class CatalogJourneyTest {
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
     }
 
-    @Test fun browsesAFeedResumesTheQueueAndPlaysTheNextEpisode() {
+    @Test fun resumesAWebmEpisodeFromAPaginatedFeedAndPlaysTheNextEpisode() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
         storage.edit().clear().commit()
@@ -410,6 +410,7 @@ class CatalogJourneyTest {
         compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
             .performClick()
         awaitPlayback(link, "Prima")
+        assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
         compose.runOnUiThread {
             requireNotNull(playerView(window.decorView)?.player).apply {
                 seekTo(12_000)
@@ -417,7 +418,7 @@ class CatalogJourneyTest {
             }
         }
         compose.waitUntil(MILESTONE_TIMEOUT_MS) {
-            originalLibrary.entry("https://publisher.example/prima.mp4")?.positionMs?.let { it >= 12_000 } == true
+            originalLibrary.entry("https://publisher.example/prima.webm")?.positionMs?.let { it >= 12_000 } == true
         }
         compose.onNodeWithText(label(R.string.return_home)).performScrollTo().performClick()
         compose.runOnIdle { revision++ }
@@ -428,11 +429,13 @@ class CatalogJourneyTest {
         compose.onNodeWithText(label(R.string.home_tab_history)).performClick()
         content.performScrollToNode(hasText(label(R.string.home_resume)))
         compose.onNodeWithText(label(R.string.home_resume)).performClick()
-        awaitPlayback(link, "Prima", fromPosition = 12_000)
+        val resumePosition = awaitPlayback(link, "Prima")
+        assertTrue("Posizione alla ripresa: $resumePosition", resumePosition >= 12_000)
         compose.runOnUiThread {
             requireNotNull(playerView(window.decorView)?.player).apply { seekTo(duration - 150) }
         }
         awaitPlayback(link, "Seconda")
+        assertEquals(MediaFormat.MP4, link.state.value.video?.format)
     }
 
     private fun awaitCatalog(search: SearchViewModel, title: String) {
@@ -447,7 +450,8 @@ class CatalogJourneyTest {
         Log.i(QA_TAG, "Catalogo disponibile: $title")
     }
 
-    private fun awaitPlayback(link: LinkViewModel, title: String, fromPosition: Long = 250) {
+    private fun awaitPlayback(link: LinkViewModel, title: String, fromPosition: Long = 250): Long {
+        var position = 0L
         var diagnostic = "PlayerView assente"
         try {
             compose.waitUntil(MILESTONE_TIMEOUT_MS) {
@@ -456,7 +460,7 @@ class CatalogJourneyTest {
                     check(state.error == null) { "Apertura di $title fallita: ${state.error}" }
                     val player = playerView(compose.activity.window.decorView)?.player ?: return@runOnUiThread false
                     check(player.playerError == null) { "Media3: ${player.playerError?.errorCodeName}" }
-                    val position = player.currentPosition
+                    position = player.currentPosition
                     diagnostic = "state=${player.playbackState}, playWhenReady=${player.playWhenReady}, position=$position"
                     state.title == title && player.isPlaying && position > fromPosition
                 }
@@ -465,6 +469,7 @@ class CatalogJourneyTest {
             throw AssertionError("Riproduzione di $title non avanzata. $diagnostic", timeout)
         }
         Log.i(QA_TAG, "Riproduzione avanzata: $title ($diagnostic)")
+        return position
     }
 
     private fun browseSource(url: String) {
@@ -474,8 +479,8 @@ class CatalogJourneyTest {
         val sourceField = hasSetTextAction() and hasText(label(R.string.home_source_url))
         content.performScrollToNode(sourceField)
         compose.onNode(sourceField).performTextInput(url)
-        content.performScrollToNode(hasText(label(R.string.home_add_source)))
-        compose.onNodeWithText(label(R.string.home_add_source)).performClick()
+        content.performScrollToNode(hasText(label(R.string.home_submit_source)))
+        compose.onNodeWithText(label(R.string.home_submit_source)).performClick()
         content.performScrollToNode(hasText(label(R.string.search_catalog_browse)))
         compose.onNodeWithText(label(R.string.search_catalog_browse)).performClick()
     }
@@ -621,9 +626,11 @@ class CatalogJourneyTest {
                         "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]}}"""
                         .toResponseBody("application/json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
-                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4",
+                    "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
+                    "/serie-3.json" -> SERIES_THIRD_PAGE.toResponseBody("application/feed+json".toMediaType())
+                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.webm", "/seconda.mp4",
                     COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {
-                        val isWebm = url.encodedPath in setOf(COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
+                        val isWebm = url.encodedPath in setOf("/prima.webm", COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
                         val bytes = if (isWebm) webm else media
                         val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
                         if (first != null) {
@@ -644,9 +651,16 @@ class CatalogJourneyTest {
         const val TITLE = "Film di collaudo"
         const val SERIES = "Serie di collaudo"
         const val SERIES_FEED = """
-          {"version":"https://jsonfeed.org/version/1.1","title":"Feed di collaudo","items":[
-            {"id":"1","title":"Prima","attachments":[{"url":"https://publisher.example/prima.mp4","mime_type":"video/mp4"}],
-             "_mediapp":{"series":{"title":"Serie di collaudo","url":"https://publisher.example/serie","season":1,"episode":1}}},
+          {"version":"https://jsonfeed.org/version/1.1","next_url":"serie-2.json","items":[]}
+        """
+        private const val SERIES_SECOND_PAGE = """
+          {"version":"https://jsonfeed.org/version/1.1","next_url":"serie-3.json","items":[
+            {"id":"1","title":"Prima","attachments":[{"url":"https://publisher.example/prima.webm","mime_type":"video/webm; codecs=vp8"}],
+             "_mediapp":{"series":{"title":"Serie di collaudo","url":"https://publisher.example/serie","season":1,"episode":1}}}
+          ]}
+        """
+        private const val SERIES_THIRD_PAGE = """
+          {"version":"https://jsonfeed.org/version/1.1","items":[
             {"id":"2","title":"Seconda","attachments":[{"url":"https://publisher.example/seconda.mp4","mime_type":"video/mp4"}],
              "_mediapp":{"series":{"title":"Serie di collaudo","url":"https://publisher.example/serie","season":2,"episode":1}}}
           ]}
