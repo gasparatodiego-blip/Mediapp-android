@@ -3,7 +3,6 @@ package it.mediapp.android
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -106,6 +104,7 @@ internal fun HomeScreen(
     metadata: CatalogMetadataSession? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
+    var homeSourceFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showMetadataSettings by remember { mutableStateOf(false) }
     var selectedTitle by remember { mutableStateOf<SearchResult?>(null) }
     var linkInput by rememberSaveable { mutableStateOf("") }
@@ -127,7 +126,7 @@ internal fun HomeScreen(
     val enabledSources = remember(sources) { sources.filter(SavedSource::enabled) }
     val hasEnabledSources = enabledSources.isNotEmpty()
     var lastHomeSources by remember { mutableStateOf(enabledSources) }
-    val canSubmitFromHome = hasEnabledSources && remoteQuery.trim().length in 1..MAX_SEARCH_QUERY_LENGTH
+    val visibleSourceFilter = homeSourceFilter?.takeIf { url -> enabledSources.any { it.url == url } }
     val content = remember(library) { mediaHubContent(library) }
     val catalog = homeCatalog.takeIf { it.activeSources == enabledSources }
         ?: HomeCatalogState(activeSources = enabledSources, loading = enabledSources.isNotEmpty())
@@ -168,10 +167,6 @@ internal fun HomeScreen(
     val submitSearch = {
         focus.clearFocus()
         onSearch(remoteQuery.trim())
-    }
-    val searchFromHome = {
-        changeTab(HomeTab.Search)
-        if (canSubmitFromHome) submitSearch()
     }
     val addSource: () -> Unit = {
         val input = sourceInput.trim()
@@ -225,8 +220,11 @@ internal fun HomeScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f).semantics { heading() },
                     )
-                    TextButton(onClick = { changeTab(HomeTab.Sources) }) {
-                        Text(stringResource(R.string.home_tab_sources))
+                    IconButton(onClick = { changeTab(HomeTab.Search) }) {
+                        Icon(painterResource(R.drawable.nav_search), stringResource(R.string.home_tab_search))
+                    }
+                    IconButton(onClick = { changeTab(HomeTab.Sources) }) {
+                        Icon(painterResource(R.drawable.nav_sources), stringResource(R.string.home_tab_sources))
                     }
                 }
             }
@@ -277,26 +275,6 @@ internal fun HomeScreen(
                     }
                     when (tab) {
                         HomeTab.Start -> {
-                            item(key = "home-search") {
-                                OutlinedTextField(
-                                    value = remoteQuery,
-                                    onValueChange = { remoteQuery = it },
-                                    label = { Text(stringResource(R.string.search_query)) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(18.dp),
-                                    trailingIcon = {
-                                        IconButton(onClick = searchFromHome) {
-                                            Icon(
-                                                painterResource(R.drawable.nav_search),
-                                                contentDescription = stringResource(R.string.home_tab_search),
-                                            )
-                                        }
-                                    },
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { searchFromHome() }),
-                                )
-                            }
                             if (sourceContent.resume.isNotEmpty()) {
                                 item(key = R.string.home_continue) {
                                     CinemaLibraryShelf(
@@ -305,11 +283,19 @@ internal fun HomeScreen(
                                     )
                                 }
                             }
+                            item(key = "home-catalog-controls") {
+                                HomeCatalogControls(
+                                    catalog, visibleSourceFilter,
+                                    onSelectSource = { homeSourceFilter = it },
+                                    onRefresh = onRefreshHomeCatalog,
+                                )
+                            }
                             homeCatalogItems(
                                 catalog, artworkClient, onRefreshHomeCatalog,
                                 onManageSources = { changeTab(HomeTab.Sources) },
                                 onBrowseSource = browseSource,
                                 onSelect = { selectedTitle = it },
+                                selectedSource = visibleSourceFilter,
                             )
                             val personalShelves = listOf(
                                 Triple(R.string.home_your_library, sourceContent.saved, HomeTab.Library),
@@ -323,38 +309,6 @@ internal fun HomeScreen(
                                         onBrowse = { changeTab(destination) },
                                         onOpen = onOpenSavedLink,
                                     )
-                                }
-                            }
-                            val browsableSources = enabledSources.filter(canBrowseCatalog).takeLast(3).asReversed()
-                            if (browsableSources.isNotEmpty()) item(key = "home-saved-sources") {
-                                Column(Modifier.testTag("home_saved_sources")) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.weight(1f)) { SectionTitle(R.string.home_browse_catalogs) }
-                                        TextButton(onClick = { changeTab(HomeTab.Sources) }) {
-                                            Text(stringResource(R.string.home_all_sources))
-                                        }
-                                    }
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(browsableSources, key = SavedSource::url) { source ->
-                                            OutlinedButton(onClick = { browseSource(source) }) {
-                                                Text(displayHost(source.url), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            catalog.results.firstOrNull()?.let { featured ->
-                                item(key = "home-feature") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        SectionTitle(R.string.home_featured)
-                                        CinemaFeature(
-                                            featured, artworkClient,
-                                            onShowDetails = { selectedTitle = featured },
-                                            onPlay = if (featured.episodes.isEmpty()) {
-                                                { openCatalogTitle(featured) }
-                                            } else null,
-                                        )
-                                    }
                                 }
                             }
                         }

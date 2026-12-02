@@ -96,9 +96,10 @@ class CatalogJourneyTest {
 
         val homeTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_start))
         compose.onNode(homeTab).performClick()
-        val homeSource = hasAnyAncestor(hasTestTag("home_saved_sources")) and hasText("archive.org")
-        content.performScrollToNode(homeSource)
-        compose.onNode(homeSource).assertIsDisplayed().performClick()
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.pageUrl.toString() == PAGE } }
+        val archiveShelf = hasTestTag("home-source-shelf:https://archive.org/details/prelinger")
+        content.performScrollToNode(archiveShelf)
+        compose.onNode(hasAnyAncestor(archiveShelf) and hasText(label(R.string.home_see_all))).performClick()
         awaitCatalog(search, TITLE)
     }
 
@@ -147,7 +148,6 @@ class CatalogJourneyTest {
         )
         assertTrue(state.results.isEmpty())
         assertEquals(setOf(empty, offline, unsupported), requests.toSet())
-        compose.onNodeWithTag("home_hero").assertDoesNotExist()
         compose.onNodeWithText(oldTitle).assertDoesNotExist()
         assertEquals(12_000L, library.entry(PAGE)?.positionMs)
         val content = compose.onNodeWithTag("mediapp_screen_content")
@@ -185,8 +185,10 @@ class CatalogJourneyTest {
         compose.onNode(page).performClick()
         compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.web_session_watch_in_app))).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.search_catalog_close)).performClick()
-        content.performScrollToNode(hasTestTag("home_hero"))
-        compose.onNode(hasAnyAncestor(hasTestTag("home_hero")) and hasText(label(R.string.search_catalog_play)))
+        val video = hasTestTag("home-poster:https://publisher.example/fixture.mp4")
+        content.performScrollToNode(video)
+        compose.onNode(video).performClick()
+        compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play)))
             .performClick()
         awaitPlayback(link, "Video RSS di collaudo")
         assertEquals("https://publisher.example/fixture.mp4", link.state.value.libraryUrl)
@@ -294,7 +296,9 @@ class CatalogJourneyTest {
         val catalog = search.homeCatalog.value
         assertEquals("Esito catalogo: ${catalog.sourceReports}", url, catalog.results.singleOrNull()?.pageUrl.toString())
         assertTrue(catalog.results.single().webPage)
-        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(hasTestTag("home_hero"))
+        val poster = hasTestTag("home-poster:$url")
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(poster)
+        compose.onNode(poster).performClick()
         val watch = compose.onNodeWithText(label(R.string.web_session_watch_in_app))
         watch.assertIsDisplayed().performClick()
         val page = compose.onNodeWithText(title)
@@ -304,7 +308,7 @@ class CatalogJourneyTest {
         compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
 
         compose.onNodeWithText(label(R.string.web_session_close)).performClick()
-        watch.assertIsDisplayed()
+        compose.onNode(poster).assertIsDisplayed()
         page.assertDoesNotExist()
         compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
     }
