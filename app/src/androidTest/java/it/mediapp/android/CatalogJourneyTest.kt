@@ -184,7 +184,6 @@ class CatalogJourneyTest {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val source = "https://publisher.example/$path"
-        check(library.addSource(source))
         val client = fixtureClient()
         // Load the XML parser on slow emulators before measuring the catalog through Compose.
         val feed = runBlocking {
@@ -197,6 +196,8 @@ class CatalogJourneyTest {
         val search = SearchViewModel(SearchCoordinator(providers))
         val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
         compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+        // Add the source after the first composition so a cold emulator isn't loading both at once.
+        compose.runOnIdle { check(library.addSource(source)) }
         compose.waitUntil(MILESTONE_TIMEOUT_MS) {
             search.homeCatalog.value.run { sourceReports.isNotEmpty() && !loading }
         }
@@ -892,9 +893,10 @@ class CatalogJourneyTest {
                         .toResponseBody("text/html".toMediaType())
                     "/episodes.atom" -> {
                         val entries = if (url.queryParameter("page") == "2") """
-                            <entry><title>Video Atom di collaudo</title><link rel="enclosure" type="video/mp4" href="/fixture.mp4"/></entry>
+                            <entry><title>Video Atom di collaudo</title><link rel="enclosure" type="video/mp4" href="/fixture.mp4"/></entry>"""
+                        else """
+                            <link rel="next" href="?page=2"/>
                             <entry><title>Episodio sul sito</title><link href="/episodes/42"/></entry>"""
-                        else """<link rel="next" href="?page=2"/>"""
                         """<feed xmlns="http://www.w3.org/2005/Atom">$entries</feed>"""
                             .toResponseBody("application/atom+xml".toMediaType())
                     }

@@ -86,12 +86,12 @@ class RssCatalogProviderTest {
         assertEquals(listOf(source.url, feed.url), requests)
         assertTrue(coordinator.canBrowse(feed))
         assertEquals(SearchSourceStatus.Found, report.sources.single().status)
-        assertEquals(listOf("Primo episodio", "Secondo episodio", "Terzo episodio"), report.results.map(SearchResult::title))
+        assertEquals(listOf("Primo episodio", "Terzo episodio", "Secondo episodio"), report.results.map(SearchResult::title))
         assertTrue(report.results[0].directVideo)
         assertEquals("https://publisher.example/catalog/season-1/first.webm", report.results[0].pageUrl.toString())
-        assertTrue(report.results[1].webPage)
-        assertEquals("https://publisher.example/catalog/episode-2", report.results[1].pageUrl.toString())
-        assertEquals("https://publisher.example/third.mp4", report.results[2].pageUrl.toString())
+        assertTrue(report.results[2].webPage)
+        assertEquals("https://publisher.example/catalog/episode-2", report.results[2].pageUrl.toString())
+        assertEquals("https://publisher.example/third.mp4", report.results[1].pageUrl.toString())
         assertEquals(listOf(report.results[0]), coordinator.search("Primo", listOf(feed)).results)
     }
 
@@ -111,6 +111,48 @@ class RssCatalogProviderTest {
         assertEquals(listOf(page.url, "https://publisher.example/episodes.atom"), requests)
         assertEquals(SearchSourceStatus.Found, report.sources.single().status)
         assertEquals(listOf("/fixture.mp4", "/episodes/42"), report.results.map { it.pageUrl.encodedPath })
+    }
+
+    @Test fun exposesAtomEnclosuresBeyondTheCatalogLimitOnAnotherPage() = runBlocking {
+        val feed = SavedSource("https://publisher.example/catalog/videos.atom")
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) {
+            val page = if (requests.last() == feed.url) buildString {
+                append("""<feed xmlns="http://www.w3.org/2005/Atom"><link rel="next" href="?page=2"/>""")
+                for (article in 1..13) {
+                    append("""<entry><title>Article $article</title><link href="/article/$article"/></entry>""")
+                }
+                append("</feed>")
+            } else atomPage("", "episode-1", "episode-2")
+            page to "application/atom+xml"
+        }
+        val coordinator = SearchCoordinator(publicSearchProviders(client))
+
+        val report = coordinator.browse(feed)
+
+        assertEquals(listOf(feed.url, "${feed.url}?page=2"), requests)
+        assertEquals(listOf("episode-1", "episode-2"), report.results.filter(SearchResult::directVideo).map(SearchResult::title))
+        assertEquals(listOf("episode-1", "episode-2", "Article 1", "Article 2"), report.results.take(4).map(SearchResult::title))
+        assertEquals(MAX_RESULTS_PER_SEARCH_SOURCE, report.results.size)
+    }
+
+    @Test fun usesAtomEnclosuresWhenAnEarlierEntryLinkedToTheSameUrl() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) { path ->
+            val page = if (path == "/") """<feed xmlns="http://www.w3.org/2005/Atom">
+                <link rel="next" href="/more.atom"/>
+                <entry><title>Pagina</title><link href="/video.mp4"/></entry>
+                <entry><title>Pagina locale</title><link href="/local.mp4"/></entry>
+                <entry><title>Primo video</title><link rel="enclosure" type="video/mp4" href="/first.mp4"/></entry>
+                <entry><title>Video locale</title><link rel="enclosure" type="video/mp4" href="/local.mp4"/></entry>
+                </feed>""" else atomPage("", "video")
+            page to "application/atom+xml"
+        }
+
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(source)
+
+        assertEquals(listOf("Primo video", "Video locale", "video"), report.results.map(SearchResult::title))
+        assertTrue(report.results.all(SearchResult::directVideo))
     }
 
     @Test fun followsQueryOnlyAtomContinuationAndDeduplicatesEpisodes() = runBlocking {
