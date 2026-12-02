@@ -36,7 +36,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import okhttp3.OkHttpClient
@@ -154,25 +153,17 @@ internal fun HomeCatalogControls(
 ) {
     val loaded = state.activeSources.filter { !state.titlesBySource[it].isNullOrEmpty() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        HomeShelfHeading(stringResource(R.string.home_your_sources))
+        if (state.activeSources.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(R.string.home_your_sources),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
+                    stringResource(R.string.home_catalog_count, loaded.size, state.activeSources.size),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (state.activeSources.isNotEmpty()) {
-                    Text(
-                        stringResource(R.string.home_catalog_count, loaded.size, state.activeSources.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (state.activeSources.isNotEmpty()) {
                 TextButton(onClick = onRefresh, enabled = !state.loading) {
-                    Text(stringResource(R.string.search_catalog_refresh))
+                    Text(stringResource(R.string.home_catalog_refresh_short))
                 }
             }
         }

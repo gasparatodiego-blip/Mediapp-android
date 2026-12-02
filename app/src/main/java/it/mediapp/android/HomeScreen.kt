@@ -245,7 +245,12 @@ internal fun HomeScreen(
         Column(Modifier.safeDrawingPadding().imePadding()) {
             if (tab == HomeTab.Start) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp),
+                    modifier = Modifier.fillMaxWidth().background(
+                        Brush.horizontalGradient(listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                            MaterialTheme.colorScheme.background,
+                        )),
+                    ).padding(start = 18.dp, end = 12.dp, top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
