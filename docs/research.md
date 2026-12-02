@@ -189,3 +189,7 @@ Le schede di Home e Cerca possono essere arricchite su richiesta tramite TMDB v3
 ### Identificazione del client per i media Commons
 
 Il CDN Wikimedia può rifiutare gli User-Agent generici. Mediapp si identifica con il proprio nome e il link al progetto nelle richieste native a `upload.wikimedia.org`, sia durante la verifica del file sia durante la riproduzione. L’intestazione viene applicata alla singola destinazione, anche dopo un redirect. [Politica User-Agent della Wikimedia Foundation](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+
+### Allegati WebM nei cataloghi
+
+Mediapp riconosce gli allegati `video/webm` dichiarati nei cataloghi JSON Feed e RSS. Il catalogo JSON Feed legge il tipo anche quando include parametri come `codecs`. Gli allegati devono ancora superare il rilevamento del formato HTTPS e i controlli di Media3. La coda della serie può includere episodi provenienti dalle pagine successive del feed. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
