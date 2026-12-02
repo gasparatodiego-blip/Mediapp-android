@@ -1,5 +1,9 @@
 package it.mediapp.android
 
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -53,6 +57,34 @@ class VideoJsonFeedTest {
         assertEquals(listOf(1 to 2, 2 to 1, 3 to 1), series.episodes.map { it.season to it.number })
         assertEquals("https://media.example/final.webm".toHttpUrl(), series.episodes.last().videoUrl)
         assertEquals(listOf(series), coordinator.search("Finale", listOf(source)).results)
+    }
+
+    @Test fun keepsTheLoadedEpisodesWhenTheNextPageStalls() = runBlocking {
+        val releaseResponse = CountDownLatch(1)
+        val continuationRequested = CountDownLatch(2)
+        val coordinator = coordinator(
+            pages = mapOf(FIRST_PAGE to FEED.replace("\"items\":[", "\"next_url\":\"video-2.json\",\"items\":[")),
+            onRequest = { url ->
+                if (url == SECOND_PAGE) {
+                    continuationRequested.countDown()
+                    releaseResponse.await(25, TimeUnit.SECONDS)
+                    throw IOException("Fixture request cancelled")
+                }
+            },
+        )
+
+        try {
+            val source = SavedSource(FIRST_PAGE)
+            val catalog = async { coordinator.browse(source) }
+            val missing = async { coordinator.search("Titolo assente", listOf(source)) }
+            val report = catalog.await()
+            assertEquals(SearchSourceStatus.Timeout, missing.await().sources.single().status)
+            assertEquals(0L, continuationRequested.count)
+            assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+            assertEquals(listOf("Introduzione", "Seconda stagione"), report.results.first().episodes.map(CatalogEpisode::title))
+        } finally {
+            releaseResponse.countDown()
+        }
     }
 
     @Test fun stopsAtACycleOrAnExternalContinuation() = runBlocking {
@@ -143,11 +175,13 @@ class VideoJsonFeedTest {
         pages: Map<String, String>,
         requests: MutableList<String>? = null,
         redirects: Map<String, String> = emptyMap(),
+        onRequest: (String) -> Unit = {},
     ): SearchCoordinator {
         val client = OkHttpClient.Builder().followRedirects(false).addInterceptor(MediaRedirects()).addInterceptor { chain ->
             val request = chain.request()
             val url = request.url.toString()
             requests?.add(url)
+            onRequest(url)
             val content = pages[url]
             val redirect = redirects[url]
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Fixture").apply {

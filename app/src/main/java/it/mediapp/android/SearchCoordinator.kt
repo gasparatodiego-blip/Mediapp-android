@@ -18,6 +18,7 @@ import okhttp3.HttpUrl
 
 internal const val MAX_SEARCH_QUERY_LENGTH = 120
 internal const val MAX_RESULTS_PER_SEARCH_SOURCE = 12
+internal const val CATALOG_REQUEST_TIMEOUT_MILLIS = 12_000L
 
 internal interface SearchProvider {
     fun supports(source: HttpUrl): Boolean
@@ -152,7 +153,7 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
 
     private suspend fun queryProvider(fetch: suspend () -> List<SearchResult>): SourceAnswer =
         try {
-            withTimeoutOrNull(12_000) {
+            withTimeoutOrNull(CATALOG_REQUEST_TIMEOUT_MILLIS) {
                 val results = fetch().asSequence()
                     .filter { MediaUrlPolicy.allows(it.pageUrl) }
                     .mapNotNull { result ->
