@@ -99,6 +99,33 @@ class SourceListImporterTest {
         assertEquals(1, requests)
     }
 
+    @Test fun refreshesSavedListAfterRestartAndKeepsManualAndDisabledSources() = runBlocking {
+        val disk = mutableMapOf<String, String>()
+        val before = MediappLibrary(disk::get, disk::put)
+        before.addSource("https://manual.example/")
+        SourceListImporter(client(
+            "https://retired.example\nhttps://kept.example\nhttps://manual.example\nhttps://removed.example", url = PASTEBIN,
+        )).addFromUrl(PASTEBIN, before)
+        before.setSourceEnabled("https://kept.example/", false)
+        before.removeSource("https://removed.example/")
+        val reopened = MediappLibrary(disk::get, disk::put)
+        assertEquals(listOf(PASTEBIN), reopened.sourceLists.value)
+        val next = SourceListImporter(client(
+            "https://new.example\nhttps://kept.example\nhttps://removed.example", url = PASTEBIN,
+        ))
+        assertEquals(0, next.refreshLists(reopened))
+        assertEquals(
+            listOf(SavedSource("https://manual.example/"), SavedSource("https://kept.example/", false), SavedSource("https://new.example/")),
+            reopened.sources.value,
+        )
+        val unavailable = SourceListImporter(client("", status = 503, url = PASTEBIN))
+        assertEquals(1, unavailable.refreshLists(reopened))
+        assertEquals(reopened.sources.value, MediappLibrary(disk::get, disk::put).sources.value)
+        reopened.detachSourceList(PASTEBIN)
+        assertEquals(emptyList<String>(), reopened.sourceLists.value)
+        assertEquals(3, reopened.sources.value.size)
+    }
+
     private fun client(text: String, mime: String = "text/plain", status: Int = 200, url: String = LIST): OkHttpClient =
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()

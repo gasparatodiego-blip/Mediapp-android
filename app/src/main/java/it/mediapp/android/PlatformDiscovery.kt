@@ -1,6 +1,7 @@
 package it.mediapp.android
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -42,13 +45,16 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun PlatformTiles(onSelect: (StreamingPlatform) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.platform_discover),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.semantics { heading() },
-        )
+        HomeShelfHeading(stringResource(R.string.platform_discover))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(StreamingPlatform.entries, key = StreamingPlatform::providerId) { entry ->
+                val accent = when (entry) {
+                    StreamingPlatform.Netflix -> Color(0xFF692D3D)
+                    StreamingPlatform.PrimeVideo -> Color(0xFF174E70)
+                    StreamingPlatform.DisneyPlus -> Color(0xFF45376D)
+                    StreamingPlatform.AppleTv -> Color(0xFF3A4B52)
+                    StreamingPlatform.ParamountPlus -> Color(0xFF294782)
+                }
                 Card(
                     onClick = { onSelect(entry) },
                     modifier = Modifier.width(124.dp)
@@ -59,7 +65,9 @@ internal fun PlatformTiles(onSelect: (StreamingPlatform) -> Unit) {
                     ),
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(10.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 66.dp)
+                            .background(Brush.linearGradient(listOf(accent, MaterialTheme.colorScheme.surface)))
+                            .padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {

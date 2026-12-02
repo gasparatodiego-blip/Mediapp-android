@@ -69,9 +69,15 @@
     <string name="home_catalog_empty">Nessun titolo dalle tue sorgenti attive.</string>
     <string name="home_brand">Mediapp</string>
     <string name="home_discover">Esplora</string>
+    <string name="home_your_sources">Dalle tue sorgenti</string>
     <string name="platform_discover">Esplora per piattaforma</string>
     <string name="platform_back">Indietro</string>
     <string name="platform_choose_source">Scegli sorgente video</string>
+    <string name="source_lists_title">Liste collegate</string>
+    <string name="source_lists_refresh">Aggiorna liste</string>
+    <string name="source_lists_detach">Scollega</string>
+    <string name="source_lists_refreshed">Liste aggiornate.</string>
+    <string name="source_lists_failure">Alcune liste non sono raggiungibili. Le sorgenti salvate restano disponibili.</string>
     <string name="platform_setup_hint">Collega TMDB per classificare automaticamente i titoli delle tue sorgenti in Italia. Puoi anche assegnare una categoria dalla scheda del titolo.</string>
     <string name="platform_empty">Nessun titolo delle tue sorgenti in questa categoria.</string>
     <string name="platform_checking">Verifica dei titoli delle tue sorgenti…</string>
