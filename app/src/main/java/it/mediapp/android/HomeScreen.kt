@@ -105,8 +105,11 @@ internal fun HomeScreen(
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
     onOpenSavedLink: (String) -> Unit = onOpenLink,
     onImportSources: (suspend (String) -> SourceImportResult)? = null,
+    homeCatalog: HomeCatalogState = HomeCatalogState(loading = false),
+    onRefreshHomeCatalog: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
+    var selectedTitle by remember { mutableStateOf<SearchResult?>(null) }
     var linkInput by rememberSaveable { mutableStateOf("") }
     var pendingSourceRemoval by rememberSaveable { mutableStateOf<String?>(null) }
     var remoteQuery by rememberSaveable { mutableStateOf(searchState.query) }
@@ -159,6 +162,18 @@ internal fun HomeScreen(
         } else {
             sourceError = true
         }
+    }
+
+    if (tab == HomeTab.Start) selectedTitle?.let { result ->
+        CatalogDetailsDialog(
+            result = result,
+            onDismiss = { selectedTitle = null },
+            onOpen = {
+                if (result.directVideo) onPlayDeclaredVideo(result)
+                else onOpenCatalogLink(result.pageUrl.toString())
+            },
+            onPlayEpisodes = onPlayEpisodes,
+        )
     }
 
     Surface(
@@ -240,6 +255,10 @@ internal fun HomeScreen(
                                     keyboardActions = KeyboardActions(onSearch = { searchFromHome() }),
                                 )
                             }
+                            homeCatalogItems(
+                                homeCatalog, artworkClient, onRefreshHomeCatalog,
+                                onSelect = { selectedTitle = it },
+                            )
                             if (hasEnabledSources) item(key = "home-saved-sources") {
                                 Column(
                                     modifier = Modifier.testTag("home_saved_sources"),

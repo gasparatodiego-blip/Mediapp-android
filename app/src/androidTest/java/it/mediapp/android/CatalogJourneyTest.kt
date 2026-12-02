@@ -1,6 +1,8 @@
 package it.mediapp.android
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -27,6 +29,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -75,8 +78,32 @@ class CatalogJourneyTest {
         val homeTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_start))
         compose.onNode(homeTab).performClick()
         val homeSource = hasAnyAncestor(hasTestTag("home_saved_sources")) and hasText("archive.org")
+        content.performScrollToNode(homeSource)
         compose.onNode(homeSource).assertIsDisplayed().performClick()
         awaitCatalog(search, TITLE)
+    }
+
+    @Test fun showsPublicCatalogArtworkAndPlaysFromHome() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://unsupported.example/"))
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        val poster = compose.onNodeWithTag("catalog_poster_image", useUnmergedTree = true)
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { poster.fetchSemanticsNode() }.isSuccess }
+        compose.onNodeWithText(label(R.string.home_catalog_archive)).assertIsDisplayed()
+        poster.assertIsDisplayed()
+        compose.onNodeWithTag("home-poster:$PAGE").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Trama di collaudo").assertExists()
+        compose.onNodeWithText(label(R.string.search_catalog_play)).performClick()
+        awaitPlayback(link, TITLE)
+        assertEquals(listOf("https://unsupported.example/"), library.sources.value.map(SavedSource::url))
     }
 
     @Test fun addsCatalogThenChoosesAndPlaysAFilm() {
@@ -184,9 +211,14 @@ class CatalogJourneyTest {
 
         browseSource("https://publisher.example/serie.json")
         awaitCatalog(search, SERIES)
-        val card = hasTestTag("remote-search-result:https://publisher.example/serie")
+        val homeTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_start))
+        compose.onNode(homeTab).performClick()
+        val card = hasTestTag("home-poster:https://publisher.example/serie")
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) {
+            search.homeCatalog.value.results.any { it.title == SERIES }
+        }
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
-        compose.onNode(hasAnyAncestor(card) and hasText(SERIES)).performClick()
+        compose.onNode(card).assertIsDisplayed().performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_season, 1)).assertExists()
         compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
             .performClick()
@@ -360,6 +392,13 @@ class CatalogJourneyTest {
             val assets = InstrumentationRegistry.getInstrumentation().context.assets
             val media = assets.open("player-tracks.mp4").use { it.readBytes() }
             val webm = assets.open("commons-test-pattern.webm").use { it.readBytes() }
+            val poster = ByteArrayOutputStream().use { output ->
+                val bitmap = Bitmap.createBitmap(20, 30, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.BLUE)
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                bitmap.recycle()
+                output.toByteArray()
+            }
             val commons = if (includeCommonsVariant) {
                 COMMONS_JSON.replace("\"imageinfo\":", "\"videoinfo\":$COMMONS_VIDEO_INFO,\"imageinfo\":")
             } else {
@@ -374,10 +413,7 @@ class CatalogJourneyTest {
                         "https://commons.wikimedia.org").toResponseBody("text/plain".toMediaType())
                     "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
                     "/w/api.php" -> commons.toResponseBody("application/json".toMediaType())
-                    "/services/img/phase6-film" -> {
-                        response.code(404)
-                        "".toResponseBody("text/plain".toMediaType())
-                    }
+                    "/services/img/phase6-film" -> poster.toResponseBody("image/png".toMediaType())
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())

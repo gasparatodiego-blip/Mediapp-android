@@ -157,6 +157,8 @@ internal fun MediappScreen(
             } else {
                 val entries by library.entries.collectAsStateWithLifecycle()
                 val searchState by searchModel.state.collectAsStateWithLifecycle()
+                val homeCatalog by searchModel.homeCatalog.collectAsStateWithLifecycle()
+                LaunchedEffect(sources) { searchModel.loadHomeCatalog(sources) }
                 homeState.SaveableStateProvider("home") {
                     HomeScreen(
                         library = entries,
@@ -164,6 +166,8 @@ internal fun MediappScreen(
                         scanResults = scanResults,
                         scanning = scanRequested,
                         searchState = searchState,
+                        homeCatalog = homeCatalog,
+                        onRefreshHomeCatalog = { searchModel.loadHomeCatalog(sources, refresh = true) },
                         onSearch = { query -> searchModel.search(query, sources.filter(SavedSource::enabled)) },
                         onCancelSearch = searchModel::cancelSearch,
                         canBrowseCatalog = searchModel::canBrowse,

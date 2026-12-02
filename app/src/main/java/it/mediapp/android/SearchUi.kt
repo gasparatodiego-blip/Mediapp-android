@@ -224,66 +224,76 @@ private fun SearchResultCard(
         }
     }
     if (showCatalogDetails && detailsOpen) {
-        val context = LocalContext.current
-        val uriHandler = LocalUriHandler.current
-        AlertDialog(
-            onDismissRequest = { detailsOpen = false },
-            title = { Text(result.title) },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    result.year?.let { Text(stringResource(R.string.search_catalog_year, it)) }
-                    if (result.description != null || !result.catalogPlayback) {
+        CatalogDetailsDialog(result, { detailsOpen = false }, onOpen, onPlayEpisodes)
+    }
+}
+
+@Composable
+internal fun CatalogDetailsDialog(
+    result: SearchResult,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onPlayEpisodes: (List<CatalogEpisode>) -> Unit,
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(result.title) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                result.year?.let { Text(stringResource(R.string.search_catalog_year, it)) }
+                if (result.description != null || !result.catalogPlayback) {
+                    Text(
+                        result.description ?: stringResource(R.string.search_catalog_no_description),
+                        maxLines = 12,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (result.catalogPlayback) {
+                    TextButton(onClick = {
+                        try {
+                            uriHandler.openUri(result.pageUrl.toString())
+                        } catch (_: IllegalArgumentException) {
+                            Toast.makeText(context, R.string.search_catalog_source_unavailable, Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text(stringResource(R.string.search_catalog_original_source))
+                    }
+                }
+                result.episodes.forEachIndexed { index, episode ->
+                    if (index == 0 || result.episodes[index - 1].season != episode.season) {
                         Text(
-                            result.description ?: stringResource(R.string.search_catalog_no_description),
-                            maxLines = 12,
-                            overflow = TextOverflow.Ellipsis,
+                            stringResource(R.string.search_catalog_season, episode.season),
+                            style = MaterialTheme.typography.titleSmall,
                         )
                     }
-                    if (result.catalogPlayback) {
-                        TextButton(onClick = {
-                            try {
-                                uriHandler.openUri(result.pageUrl.toString())
-                            } catch (_: IllegalArgumentException) {
-                                Toast.makeText(context, R.string.search_catalog_source_unavailable, Toast.LENGTH_SHORT).show()
-                            }
-                        }) {
-                            Text(stringResource(R.string.search_catalog_original_source))
-                        }
-                    }
-                    result.episodes.forEachIndexed { index, episode ->
-                        if (index == 0 || result.episodes[index - 1].season != episode.season) {
-                            Text(
-                                stringResource(R.string.search_catalog_season, episode.season),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                        }
-                        TextButton(onClick = {
-                            detailsOpen = false
-                            onPlayEpisodes(result.episodes.drop(index))
-                        }) {
-                            Text(stringResource(R.string.search_catalog_episode, episode.number, episode.title))
-                        }
+                    TextButton(onClick = {
+                        onDismiss()
+                        onPlayEpisodes(result.episodes.drop(index))
+                    }) {
+                        Text(stringResource(R.string.search_catalog_episode, episode.number, episode.title))
                     }
                 }
-            },
-            confirmButton = {
-                if (result.episodes.isEmpty()) {
-                    Button(onClick = {
-                        detailsOpen = false
-                        onOpen()
-                    }) { Text(stringResource(R.string.search_catalog_play)) }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { detailsOpen = false }) {
-                    Text(stringResource(R.string.search_catalog_close))
-                }
-            },
-        )
-    }
+            }
+        },
+        confirmButton = {
+            if (result.episodes.isEmpty()) {
+                Button(onClick = {
+                    onDismiss()
+                    onOpen()
+                }) { Text(stringResource(R.string.search_catalog_play)) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.search_catalog_close))
+            }
+        },
+    )
 }
 
 @Composable
