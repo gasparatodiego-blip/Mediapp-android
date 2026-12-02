@@ -69,6 +69,9 @@
     <string name="home_catalog_empty">Nessun titolo dalle tue sorgenti attive.</string>
     <string name="home_brand">Mediapp</string>
     <string name="home_discover">Esplora</string>
+    <string name="platform_discover">Esplora per piattaforma</string>
+    <string name="platform_setup_hint">Collega TMDB per vedere i titoli disponibili in Italia.</string>
+    <string name="platform_empty">Nessun titolo trovato su %1$s in Italia.</string>
     <string name="home_catalog_count">%1$d di %2$d sorgenti con titoli</string>
     <string name="home_catalog_all">Tutte</string>
     <string name="home_catalog_add_source">Aggiungi o attiva una sorgente per vedere il suo catalogo.</string>

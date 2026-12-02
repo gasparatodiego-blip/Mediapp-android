@@ -163,7 +163,7 @@ private fun SourceFilter(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-private fun CatalogShelf(
+internal fun CatalogShelf(
     title: String,
     results: List<SearchResult>,
     artworkClient: OkHttpClient?,
