@@ -15,8 +15,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +26,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,8 +46,11 @@ internal fun LazyListScope.homeCatalogItems(
     onManageSources: () -> Unit,
     onBrowseSource: (SavedSource) -> Unit,
     onSelect: (SearchResult) -> Unit,
+    selectedSource: String? = null,
 ) {
-    val populatedSources = state.titlesBySource.filterValues { it.isNotEmpty() }
+    val populatedSources = state.titlesBySource.filter { (source, entries) ->
+        entries.isNotEmpty() && (selectedSource == null || source.url == selectedSource)
+    }
     populatedSources.forEach { (source, entries) ->
         item(key = "home-website:${source.url}") {
             CatalogShelf(
@@ -57,7 +60,7 @@ internal fun LazyListScope.homeCatalogItems(
             )
         }
     }
-    val (series, films) = state.results.filterNot(SearchResult::webPage)
+    val (series, films) = state.results.filter { !it.webPage && selectedSource == null }
         .partition { it.episodes.isNotEmpty() }
     if (films.isNotEmpty()) item(key = "home-catalog-films") {
         CatalogShelf(stringResource(R.string.home_catalog_films), films, artworkClient, onSelect)
@@ -65,7 +68,7 @@ internal fun LazyListScope.homeCatalogItems(
     if (series.isNotEmpty()) item(key = "home-catalog-series") {
         CatalogShelf(stringResource(R.string.home_catalog_series), series, artworkClient, onSelect)
     }
-    if (state.loading || state.results.isEmpty()) {
+    if (state.loading || populatedSources.isEmpty()) {
         item(key = "home-catalog-status") {
             val label = when {
                 state.activeSources.isEmpty() -> R.string.home_catalog_add_source
@@ -83,8 +86,8 @@ internal fun LazyListScope.homeCatalogItems(
                         val retry = state.sourceReports.any {
                             it.status == SearchSourceStatus.NetworkError || it.status == SearchSourceStatus.Timeout
                         }
-                        TextButton(onClick = if (retry) onRetry else onManageSources) {
-                            Text(stringResource(if (retry) R.string.search_catalog_refresh else R.string.home_tab_sources))
+                        TextButton(onClick = if (retry || selectedSource != null) onRetry else onManageSources) {
+                            Text(stringResource(if (retry || selectedSource != null) R.string.search_catalog_refresh else R.string.home_tab_sources))
                         }
                     }
                 }
@@ -92,6 +95,71 @@ internal fun LazyListScope.homeCatalogItems(
             }
         }
     }
+}
+
+@Composable
+internal fun HomeCatalogControls(
+    state: HomeCatalogState,
+    selectedSource: String?,
+    onSelectSource: (String?) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val loaded = state.activeSources.filter { !state.titlesBySource[it].isNullOrEmpty() }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.home_discover),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (state.activeSources.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.home_catalog_count, loaded.size, state.activeSources.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (state.activeSources.isNotEmpty()) {
+                TextButton(onClick = onRefresh, enabled = !state.loading) {
+                    Text(stringResource(R.string.search_catalog_refresh))
+                }
+            }
+        }
+        if (loaded.size > 1 || selectedSource != null) {
+            LazyRow(
+                modifier = Modifier.testTag("home-source-filters"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    SourceFilter(stringResource(R.string.home_catalog_all), selectedSource == null) {
+                        onSelectSource(null)
+                    }
+                }
+                items(loaded, key = SavedSource::url) { source ->
+                    SourceFilter(displayHost(source.url).removePrefix("www."), selectedSource == source.url) {
+                        onSelectSource(source.url)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceFilter(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        shape = RoundedCornerShape(24.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+    )
 }
 
 @Composable
@@ -120,22 +188,21 @@ private fun CatalogShelf(
                     modifier = Modifier.width(114.dp).testTag(
                         if (onBrowse == null) "home-collection:${result.pageUrl}" else "home-poster:${result.pageUrl}",
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     onClick = { onSelect(result) },
                 ) {
-                    Column {
-                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
-                            CinemaBackdrop(result, artworkClient, shade = false)
-                        }
-                        Column(Modifier.padding(8.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+                        CinemaBackdrop(result, artworkClient)
+                        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                             Text(
                                 result.title,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                color = Color.White,
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             result.year?.let {
-                                Text(it.toString(), style = MaterialTheme.typography.labelSmall)
+                                Text(it.toString(), color = CinemaCaption, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -145,54 +212,8 @@ private fun CatalogShelf(
     }
 }
 
-private val CinemaCaption = Color(0xFFD8D4E5)
-private val CinemaShade = Color(0xFF100D1A)
-
-@Composable
-internal fun CinemaFeature(
-    result: SearchResult,
-    artworkClient: OkHttpClient?,
-    onShowDetails: () -> Unit,
-    onPlay: (() -> Unit)?,
-) {
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 236.dp).clip(RoundedCornerShape(24.dp)).testTag("home_hero"),
-    ) {
-        CinemaBackdrop(result, artworkClient)
-        Column(
-            modifier = Modifier.align(Alignment.BottomStart).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                result.pageUrl.host,
-                color = CinemaCaption,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                result.title,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.headlineMedium,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (onPlay != null) {
-                    Button(onClick = onPlay) { Text(stringResource(result.catalogActionLabel())) }
-                    TextButton(onClick = onShowDetails, modifier = Modifier.testTag("home_hero_details")) {
-                        Text(stringResource(R.string.home_view_details), color = Color.White)
-                    }
-                } else {
-                    Button(onClick = onShowDetails, modifier = Modifier.testTag("home_hero_details")) {
-                        Text(stringResource(R.string.home_view_details))
-                    }
-                }
-            }
-        }
-    }
-}
+private val CinemaCaption = Color(0xFFCFDFE1)
+private val CinemaShade = Color(0xFF0B1519)
 
 @Composable
 internal fun CinemaLibraryShelf(
@@ -256,7 +277,7 @@ internal fun CinemaLibraryShelf(
 }
 
 @Composable
-private fun BoxScope.CinemaBackdrop(result: SearchResult?, artworkClient: OkHttpClient?, shade: Boolean = true) {
+private fun BoxScope.CinemaBackdrop(result: SearchResult?, artworkClient: OkHttpClient?) {
     Box(
         Modifier.matchParentSize().background(
             Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, CinemaShade)),
@@ -269,7 +290,7 @@ private fun BoxScope.CinemaBackdrop(result: SearchResult?, artworkClient: OkHttp
             CatalogPoster(artworkClient, poster, Modifier.matchParentSize(), ContentScale.Crop)
         }
     }
-    if (shade) Box(
+    Box(
         Modifier.matchParentSize().background(
             Brush.verticalGradient(0f to Color.Transparent, 0.4f to Color(0x30100D1A), 1f to CinemaShade),
         ),

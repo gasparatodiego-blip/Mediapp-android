@@ -54,7 +54,6 @@
     <string name="home_tab_search">Cerca</string>
     <string name="hub_paste">Incolla link</string>
     <string name="hub_recent">Ultimi video aperti</string>
-    <string name="home_all_sources">Vedi tutte</string>
     <string name="hub_configured">Sorgenti configurate</string>
     <string name="hub_providers">Provider di ricerca</string>
     <string name="hub_sort_title">Ordina per titolo</string>
@@ -69,8 +68,9 @@
     <string name="home_catalog_series">Serie dalle sorgenti</string>
     <string name="home_catalog_empty">Nessun titolo dalle tue sorgenti attive.</string>
     <string name="home_brand">Mediapp</string>
-    <string name="home_view_details">Scheda</string>
-    <string name="home_browse_catalogs">Sfoglia i cataloghi</string>
+    <string name="home_discover">Esplora</string>
+    <string name="home_catalog_count">%1$d di %2$d sorgenti con titoli</string>
+    <string name="home_catalog_all">Tutte</string>
     <string name="home_catalog_add_source">Aggiungi o attiva una sorgente per vedere il suo catalogo.</string>
     <string name="home_catalog_loading">Caricamento delle tue sorgenti…</string>
     <string name="home_catalog_source_empty">Il catalogo non ha restituito titoli.</string>
@@ -78,5 +78,4 @@
     <string name="home_catalog_external_feed">Impossibile caricare il feed RSS dichiarato su %1$s.</string>
     <string name="home_catalog_use_feed">Usa il link del feed</string>
     <string name="home_catalog_from_site">Dal catalogo di %1$s</string>
-    <string name="home_featured">In evidenza</string>
 </resources>
