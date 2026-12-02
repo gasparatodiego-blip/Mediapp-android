@@ -49,14 +49,23 @@ internal class MediappLibrary(
         }.distinctBy(SavedSource::url).take(MAX_SAVED_SOURCES).toList(),
     )
     val sources = savedSources.asStateFlow()
-    private var storedEpisodeQueue = read(EPISODE_QUEUE_KEY)?.let(::parseEpisodeQueue)
+    private var storedEpisodeQueues = read(EPISODE_QUEUES_KEY)
+        ?.splitToSequence("\n\n")?.take(MAX_STORED_QUEUES)?.mapNotNull(::parseEpisodeQueue)
+        ?.distinctBy(StoredEpisodeQueue::resumeFrom)?.toList()
+        ?: listOfNotNull(read(LEGACY_EPISODE_QUEUE_KEY)?.let(::parseEpisodeQueue))
 
     @Synchronized
-    fun episodeQueueFor(url: String): List<CatalogEpisode> =
-        storedEpisodeQueue?.takeIf { it.resumeFrom == storableUrl(url) }?.episodes.orEmpty()
+    fun episodeQueueFor(url: String): List<CatalogEpisode> {
+        val anchor = storableUrl(url) ?: return emptyList()
+        return storedEpisodeQueues.firstOrNull { it.resumeFrom == anchor }?.episodes.orEmpty()
+    }
 
     @Synchronized
-    fun saveEpisodeQueue(episodes: List<CatalogEpisode>, resumeFrom: String? = episodes.firstOrNull()?.videoUrl?.toString()) {
+    fun saveEpisodeQueue(
+        episodes: List<CatalogEpisode>,
+        resumeFrom: String? = episodes.firstOrNull()?.videoUrl?.toString(),
+    ) {
+        val anchor = resumeFrom?.let(::storableUrl) ?: return
         val sanitized = episodes.takeIf { it.size <= MAX_STORED_EPISODES }
             ?.mapNotNull { episode ->
                 if (episode.season < 1 || episode.number < 1) return@mapNotNull null
@@ -66,14 +75,21 @@ internal class MediappLibrary(
             }
             ?.takeIf { it.size == episodes.size }
             .orEmpty()
-        val snapshot = resumeFrom?.let(::storableUrl)?.takeIf { sanitized.isNotEmpty() }
-            ?.let { StoredEpisodeQueue(it, sanitized) }
-        if (storedEpisodeQueue == snapshot) return
-        val serialized = snapshot?.episodes?.joinToString("\n", prefix = "${snapshot.resumeFrom}\n") { episode ->
-            "${episode.season}\t${episode.number}\t${episode.videoUrl}\t${episode.title}"
-        }.orEmpty()
-        write(EPISODE_QUEUE_KEY, serialized)
-        storedEpisodeQueue = snapshot
+        val snapshot = sanitized.takeIf { it.isNotEmpty() }?.let { StoredEpisodeQueue(anchor, it) }
+        val replaceAtAnchor = episodes.isEmpty() || snapshot != null
+        val startsAtAnchor = episodes.firstOrNull()?.videoUrl?.toString() == anchor
+        val retained = storedEpisodeQueues.filterNot {
+            if (it.resumeFrom == anchor) replaceAtAnchor
+            else startsAtAnchor && it.episodes.first().videoUrl.toString() == anchor
+        }
+        val updated = (retained + listOfNotNull(snapshot)).takeLast(MAX_STORED_QUEUES)
+        if (storedEpisodeQueues == updated) return
+        write(EPISODE_QUEUES_KEY, updated.joinToString("\n\n") { queue ->
+            queue.episodes.joinToString("\n", prefix = "${queue.resumeFrom}\n") { episode ->
+                "${episode.season}\t${episode.number}\t${episode.videoUrl}\t${episode.title}"
+            }
+        })
+        storedEpisodeQueues = updated
     }
 
     fun entry(url: String): LibraryEntry? {
@@ -193,7 +209,9 @@ internal class MediappLibrary(
         private const val SOURCES_KEY = "sources_v2"
         private const val PREVIOUS_SOURCES_KEY = "sources_v1"
         private const val MAX_ENTRIES = 50
-        private const val EPISODE_QUEUE_KEY = "episode_queue_v1"
+        private const val EPISODE_QUEUES_KEY = "episode_queues_v2"
+        private const val LEGACY_EPISODE_QUEUE_KEY = "episode_queue_v1"
+        private const val MAX_STORED_QUEUES = 10
         private const val MAX_STORED_EPISODES = 120
 
         internal fun storableUrl(input: String): String? =

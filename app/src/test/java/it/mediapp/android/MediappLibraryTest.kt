@@ -1,5 +1,6 @@
 package it.mediapp.android
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +11,38 @@ class MediappLibraryTest {
 
     private fun openLibrary() = MediappLibrary(preferences::get) { key, value ->
         preferences[key] = value
+    }
+
+    @Test fun migratesTheSingleQueueAndDoesNotRestoreItAfterRemoval() {
+        val legacy = "https://example.com/legacy.mp4"
+        val current = "https://example.com/current.mp4".toHttpUrl()
+        preferences["episode_queue_v1"] = "$legacy\n1\t1\t$legacy\tEpisodio precedente"
+        val episode = CatalogEpisode(1, 1, "Episodio corrente", current)
+        val library = openLibrary()
+        assertEquals("Episodio precedente", library.episodeQueueFor(legacy).single().title)
+        library.saveEpisodeQueue(listOf(episode))
+
+        val reopened = openLibrary()
+        assertEquals(listOf(episode), reopened.episodeQueueFor(current.toString()))
+        assertEquals("Episodio precedente", reopened.episodeQueueFor(legacy).single().title)
+        reopened.saveEpisodeQueue(emptyList(), legacy)
+        reopened.saveEpisodeQueue(emptyList(), current.toString())
+        assertTrue(openLibrary().episodeQueueFor(legacy).isEmpty())
+    }
+
+    @Test fun anUnstorableUpdateKeepsTheExistingQueueAndRetiresItsTransitionAlias() {
+        val url = "https://example.com/watch.mp4".toHttpUrl()
+        val episode = CatalogEpisode(1, 1, "Prima", url)
+        val temporary = CatalogEpisode(1, 2, "Seconda", "https://example.com/next.mp4?token=temporary".toHttpUrl())
+        val library = openLibrary()
+        library.saveEpisodeQueue(listOf(episode))
+        val previous = "https://example.com/previous.mp4"
+        library.saveEpisodeQueue(listOf(episode), previous)
+        library.saveEpisodeQueue(listOf(episode, temporary))
+        val reopened = openLibrary()
+        assertEquals(listOf(episode), reopened.episodeQueueFor(url.toString()))
+        assertTrue(reopened.episodeQueueFor(previous).isEmpty())
+        assertTrue(preferences.values.none { "token=temporary" in it })
     }
 
     @Test fun historyDeduplicatesAndPreservesTitleAndFavoriteAfterReload() {
