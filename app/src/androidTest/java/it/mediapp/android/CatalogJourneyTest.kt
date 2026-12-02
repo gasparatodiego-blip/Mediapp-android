@@ -144,16 +144,16 @@ class CatalogJourneyTest {
         assertEquals(page, link.state.value.libraryUrl)
         compose.runOnUiThread {
             requireNotNull(playerView(window.decorView)?.player).apply {
-                seekTo(2_000)
+                seekTo(8_000)
                 pause()
             }
         }
-        compose.waitUntil(MILESTONE_TIMEOUT_MS) { (library.entry(page)?.positionMs ?: 0) >= 2_000 }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { (library.entry(page)?.positionMs ?: 0) >= 8_000 }
         compose.onNodeWithText(label(R.string.return_home)).performScrollTo().performClick()
         val resume = hasTestTag("home-library:$page")
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(resume)
         compose.onNode(resume).assertIsDisplayed().performClick()
-        awaitPlayback(link, SPRING_TITLE, fromPosition = 2_000)
+        awaitPlayback(link, SPRING_TITLE, fromPosition = 8_000)
     }
 
     @Test fun addsCatalogThenChoosesAndPlaysAFilm() {
@@ -467,6 +467,7 @@ class CatalogJourneyTest {
                             COMMONS_JSON.replace(COMMONS_TITLE, SPRING_TITLE)
                                 .replace(COMMONS_PAGE, homeOpenFilms.first().pageUrl.toString())
                                 .replace(COMMONS_UPLOAD_PATH, SPRING_UPLOAD_PATH)
+                                .replace("video/webm", "video/mp4")
                         } else commons
                         responseJson.toResponseBody("application/json".toMediaType())
                     }
@@ -477,7 +478,7 @@ class CatalogJourneyTest {
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4",
                     COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH, SPRING_UPLOAD_PATH -> {
-                        val isWebm = url.encodedPath in setOf(COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH, SPRING_UPLOAD_PATH)
+                        val isWebm = url.encodedPath in setOf(COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
                         val bytes = if (isWebm) webm else media
                         val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
                         if (first != null) {
@@ -518,7 +519,7 @@ class CatalogJourneyTest {
              "licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"}]}}
         """
         private const val SPRING_TITLE = "Spring - Blender Open Movie.webm"
-        private const val SPRING_UPLOAD_PATH = "/wikipedia/commons/a/a5/Spring_-_Blender_Open_Movie.webm"
+        private const val SPRING_UPLOAD_PATH = "/wikipedia/commons/a/a5/spring-fixture.mp4"
         private const val COMMONS_TITLE = "Altra ripresa.webm"
         private const val COMMONS_PAGE = "https://commons.wikimedia.org/wiki/File:Altra_ripresa.webm"
         private const val COMMONS_UPLOAD_PATH = "/wikipedia/commons/a/ab/Altra_ripresa.webm"
