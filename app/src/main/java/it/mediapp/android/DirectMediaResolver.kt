@@ -106,9 +106,11 @@ internal fun identifyFormat(prefix: ByteArray, contentType: String?): MediaForma
     if ((mime == null || mime in MP4_TYPES) && prefix.size >= MP4_SIGNATURE_BYTES &&
         String(prefix, 4, 4, Charsets.US_ASCII) == "ftyp"
     ) return MediaFormat.MP4
-    if (mime == "video/webm" && prefix.size >= EBML_SIGNATURE.size &&
-        EBML_SIGNATURE.indices.all { prefix[it] == EBML_SIGNATURE[it] }
-    ) return MediaFormat.WEBM
+    if (prefix.size >= EBML_SIGNATURE.size && EBML_SIGNATURE.indices.all { prefix[it] == EBML_SIGNATURE[it] }) {
+        if (mime == "video/webm" || (mime == null || mime in GENERIC_MEDIA_TYPES) && prefix.hasWebmDocType()) {
+            return MediaFormat.WEBM
+        }
+    }
 
     val header = prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
     if ((mime == null || mime in HLS_TYPES) && header.lineSequence().first().trimEnd() == "#EXTM3U") {
@@ -116,6 +118,42 @@ internal fun identifyFormat(prefix: ByteArray, contentType: String?): MediaForma
     }
     if ((mime == null || mime in DASH_TYPES) && hasDashRoot(header)) return MediaFormat.DASH
     return null
+}
+
+private fun ByteArray.hasWebmDocType(): Boolean {
+    val header = ebmlPayload(EBML_SIGNATURE.size, size) ?: return false
+    var offset = header.start
+    while (offset < header.end) {
+        val idWidth = ebmlFieldWidth(offset, 4) ?: return false
+        val payload = ebmlPayload(offset + idWidth, header.end) ?: return false
+        if (idWidth == 2 && this[offset] == 0x42.toByte() && this[offset + 1] == 0x82.toByte()) {
+            val docTypeEnd = payload.start + 4
+            return docTypeEnd <= payload.end && String(this, payload.start, 4, Charsets.US_ASCII) == "webm" &&
+                (docTypeEnd until payload.end).all { this[it] == 0.toByte() }
+        }
+        offset = payload.end
+    }
+    return false
+}
+
+private data class EbmlPayload(val start: Int, val end: Int)
+
+private fun ByteArray.ebmlPayload(offset: Int, limit: Int): EbmlPayload? {
+    val width = ebmlFieldWidth(offset, 8) ?: return null
+    val start = offset + width
+    if (start > limit) return null
+    var length = (this[offset].toInt() and (0xff shr width)).toLong()
+    for (index in offset + 1 until start) {
+        length = (length shl 8) or (this[index].toLong() and 0xffL)
+    }
+    val unknownLength = (1L shl (width * 7)) - 1L
+    return if (length == unknownLength || length > limit - start) null else EbmlPayload(start, start + length.toInt())
+}
+
+private fun ByteArray.ebmlFieldWidth(offset: Int, maxWidth: Int): Int? {
+    val first = getOrNull(offset)?.toInt()?.and(0xff) ?: return null
+    val width = Integer.numberOfLeadingZeros(first) - 23
+    return width.takeIf { it in 1..maxWidth }
 }
 
 private fun hasDashRoot(header: String): Boolean {
