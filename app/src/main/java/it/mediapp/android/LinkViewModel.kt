@@ -213,12 +213,24 @@ internal class LinkViewModel(
 
     private fun PlaybackBookmarkKey.storageKey(): String = "${fingerprint(source)}:${format.name}"
 
+    private fun LinkState.previousVariantSource(bookmark: String?, source: HttpUrl): String? {
+        if (bookmark == null || source !in qualities) return null
+        val savedUrl = bookmark.substringBefore(':')
+        return bookmark.takeIf { qualities.keys.any { it != source && fingerprint(it) == savedUrl } }
+    }
+
     fun playbackStarted(playback: LinkState) {
         val store = library ?: return
         val video = playback.video ?: return
         val source = playback.playbackSource ?: return
         if (mutableState.value !== playback) return
-        store.record(playback.libraryUrl, playback.title, PlaybackBookmarkKey(source, video.format).storageKey())
+        val previousSource = store.entry(playback.libraryUrl)?.resumeSource
+        store.record(
+            playback.libraryUrl,
+            playback.title,
+            PlaybackBookmarkKey(source, video.format).storageKey(),
+            previousVariantSource = playback.previousVariantSource(previousSource, source),
+        )
         if (episodeQueue.isNotEmpty()) store.saveEpisodeQueue(episodeQueue)
     }
 
@@ -227,7 +239,10 @@ internal class LinkViewModel(
         val source = playback.playbackSource ?: return 0L
         val key = PlaybackBookmarkKey(source, video.format)
         if (library != null && MediappLibrary.storableUrl(playback.libraryUrl) != null) {
-            return library.entry(playback.libraryUrl)?.takeIf { it.resumeSource == key.storageKey() }?.positionMs ?: 0L
+            val entry = library.entry(playback.libraryUrl) ?: return 0L
+            return entry.positionMs.takeIf {
+                entry.resumeSource == key.storageKey() || playback.previousVariantSource(entry.resumeSource, source) != null
+            } ?: 0L
         }
         return resumePositions[key] ?: 0L
     }
