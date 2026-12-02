@@ -275,6 +275,40 @@ class LinkViewModelTest {
         assertEquals(second, model.state.value.video?.url)
     }
 
+    @Test fun retriesAnInitiallyUnreachableCandidateWithoutResolvingThePageAgain() {
+        val page = "https://example.com/watch".toHttpUrl()
+        val first = "https://example.com/first.mp4".toHttpUrl()
+        val chosen = "https://example.com/second.webm".toHttpUrl()
+        val pageRequests = mutableListOf<HttpUrl>()
+        val verified = mutableListOf<HttpUrl>()
+        val model = LinkViewModel(
+            resolver = resolving {
+                pageRequests.add(it)
+                MediaResolution.Candidates(listOf(first, chosen), "Video di prova")
+            },
+            directResolver = resolving {
+                verified.add(it)
+                if (verified.size < 3) MediaResolution.NetworkError else MediaResolution.Video(it, MediaFormat.WEBM)
+            },
+        )
+
+        model.openLink(page.toString())
+        model.selectCandidate(chosen)
+        assertEquals(LinkError.Network, model.state.value.error)
+        assertEquals(chosen, model.state.value.retryUrl)
+        assertEquals(listOf(first, chosen), model.state.value.candidates)
+
+        model.retryPlayback()
+        assertEquals(chosen, model.state.value.retryUrl)
+        model.retryPlayback()
+
+        assertEquals(listOf(page), pageRequests)
+        assertEquals(listOf(chosen, chosen, chosen), verified)
+        assertEquals(chosen, model.state.value.video?.url)
+        assertEquals("Video di prova", model.state.value.title)
+        assertNull(model.state.value.retryUrl)
+    }
+
     @Test fun cancellingSelectedCandidateStopsVerificationAndClearsChoices() {
         val page = "https://example.com/watch"
         val first = "https://example.com/first.mp4".toHttpUrl()

@@ -175,7 +175,7 @@ internal class LinkViewModel(
             playbackSource = result.playbackSource,
             webSourcePage = state.webSourcePage,
             legacyLibraryUrl = legacyLibraryUrl,
-            retryUrl = state.retryUrl?.takeIf { it == url && result.error == LinkError.Network },
+            retryUrl = url.takeIf { result.error == LinkError.Network },
             qualities = state.qualities,
         )
     }
