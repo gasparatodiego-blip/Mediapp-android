@@ -23,7 +23,7 @@ class HomeScreenTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun opensTheMediaHubAndNavigatesToLibraryAndSources() {
-        compose.onNodeWithText(label(R.string.hub_welcome)).assertExists()
+        compose.onNodeWithText(label(R.string.home_brand)).assertExists()
         compose.onNode(hasSetTextAction() and hasText(label(R.string.search_query))).assertIsDisplayed()
 
         section(R.string.home_tab_library).performClick()
