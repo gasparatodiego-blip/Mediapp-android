@@ -132,6 +132,34 @@ class LinkViewModelTest {
         assertEquals(episodes.map(CatalogEpisode::videoUrl), requested)
     }
 
+    @Test fun retriesTheNextEpisodeAfterANetworkFailureAndKeepsItsQueue() {
+        val episodes = (1..3).map { CatalogEpisode(1, it, "Episodio $it", "https://example.com/episode-$it.mp4".toHttpUrl()) }
+        val requested = mutableListOf<HttpUrl>()
+        val second = episodes[1]
+        val model = LinkViewModel(
+            resolver = resolving { error("Episode retry must use the direct probe") },
+            directResolver = resolving {
+                requested.add(it)
+                if (it == second.videoUrl && requested.count { url -> url == it } == 1) MediaResolution.NetworkError
+                else MediaResolution.Video(it, MediaFormat.MP4)
+            },
+        )
+
+        model.openEpisodes(episodes)
+        model.playbackCompleted(model.state.value)
+        assertEquals(LinkError.Network, model.state.value.error)
+        assertEquals(second.title, model.state.value.title)
+        assertEquals(second.videoUrl, model.state.value.retryUrl)
+
+        model.retryPlayback()
+        assertEquals(second.videoUrl, model.state.value.video?.url)
+        assertEquals(second.title, model.state.value.title)
+        model.playbackCompleted(model.state.value)
+
+        assertEquals(episodes.last().videoUrl, model.state.value.video?.url)
+        assertEquals(listOf(episodes.first(), second, second, episodes.last()).map(CatalogEpisode::videoUrl), requested)
+    }
+
     @Test fun reopeningAnEpisodeFromTheLibraryRestoresItsQueueAndPosition() {
         val storage = mutableMapOf<String, String>()
         val episodes = listOf(

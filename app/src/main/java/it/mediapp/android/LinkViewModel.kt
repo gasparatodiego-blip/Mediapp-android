@@ -324,7 +324,9 @@ internal class LinkViewModel(
         MediaResolution.AccessDenied -> LinkState(input, error = LinkError.AccessDenied)
         MediaResolution.IncompatibleFormat -> LinkState(input, error = LinkError.IncompatibleFormat)
         MediaResolution.Unsupported -> LinkState(input, error = LinkError.Unsupported)
-        MediaResolution.NetworkError -> LinkState(input, error = LinkError.Network)
+        MediaResolution.NetworkError -> LinkState(
+            input, error = LinkError.Network, title = title, retryUrl = sourceUrl.takeIf { title != null },
+        )
         MediaResolution.Blocked -> LinkState(input, error = LinkError.Blocked)
     }
 }
