@@ -50,6 +50,64 @@ class RssCatalogProviderTest {
         assertEquals(listOf(video), coordinator.search("puntata 2", listOf(source)).results)
     }
 
+    @Test fun discoversAtomVideoEnclosuresAndSameOriginPages() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) { path ->
+            if (path == "/") """<head>
+                <link rel="alternate" type="application/atom+xml" href="/videos.atom">
+                </head>""" to "text/html"
+            else """<a:feed xmlns:a="http://www.w3.org/2005/Atom" xml:base="/catalog/">
+                <a:entry xml:base="season-1/">
+                    <a:title>Primo episodio</a:title>
+                    <a:link rel="http://www.iana.org/assignments/relation/enclosure" type="video/webm; codecs=vp8" href="first.webm"/>
+                    <a:link rel="alternate" href="detail"/>
+                </a:entry>
+                <a:entry><a:title>Secondo episodio</a:title><a:link href="episode-2"/></a:entry>
+                <a:entry><a:title>Pagina esterna</a:title><a:link href="https://elsewhere.example/watch"/></a:entry>
+                <a:entry><a:title>Video non sicuro</a:title>
+                    <a:link rel="enclosure" type="video/mp4" href="http://publisher.example/video.mp4"/>
+                </a:entry>
+                <a:entry xml:base="http://publisher.example/media/">
+                    <a:title>Terzo episodio</a:title>
+                    <a:link rel="enclosure" type="video/mp4" href="blocked.mp4"/>
+                    <a:link rel="enclosure" type="video/mp4" href="https://publisher.example/third.mp4"/>
+                </a:entry>
+                </a:feed>""" to "application/atom+xml"
+        }
+        val coordinator = SearchCoordinator(publicSearchProviders(client))
+        val feed = SavedSource("https://publisher.example/videos.atom")
+        val report = coordinator.browse(source)
+
+        assertEquals(listOf(source.url, feed.url), requests)
+        assertTrue(coordinator.canBrowse(feed))
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(listOf("Primo episodio", "Secondo episodio", "Terzo episodio"), report.results.map(SearchResult::title))
+        assertTrue(report.results[0].directVideo)
+        assertEquals("https://publisher.example/catalog/season-1/first.webm", report.results[0].pageUrl.toString())
+        assertTrue(report.results[1].webPage)
+        assertEquals("https://publisher.example/catalog/episode-2", report.results[1].pageUrl.toString())
+        assertEquals("https://publisher.example/third.mp4", report.results[2].pageUrl.toString())
+        assertEquals(listOf(report.results[0]), coordinator.search("Primo", listOf(feed)).results)
+    }
+
+    @Test fun discoversDefaultNamespaceAtomFromAnExtensionlessSource() = runBlocking {
+        val page = SavedSource("https://publisher.example/atom-demo")
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) { path ->
+            if (path == "/atom-demo") """<head><link rel="alternate" type="application/atom+xml" href="/episodes.atom"></head>""" to "text/html"
+            else """<feed xmlns="http://www.w3.org/2005/Atom">
+                <entry><title>Video Atom di collaudo</title><link rel="enclosure" type="video/mp4" href="/fixture.mp4"/></entry>
+                <entry><title>Episodio sul sito</title><link href="/episodes/42"/></entry>
+                </feed>""" to "application/atom+xml"
+        }
+
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(page)
+
+        assertEquals(listOf(page.url, "https://publisher.example/episodes.atom"), requests)
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(listOf("/fixture.mp4", "/episodes/42"), report.results.map { it.pageUrl.encodedPath })
+    }
+
     @Test fun leavesAnUnrelatedWebsiteUnsupported() = runBlocking {
         val requests = mutableListOf<String>()
         val client = fixture(requests) { "<html><head><title>Pagina</title></head></html>" to "text/html" }

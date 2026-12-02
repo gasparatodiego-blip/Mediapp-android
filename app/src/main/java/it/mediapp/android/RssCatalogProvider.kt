@@ -1,6 +1,7 @@
 package it.mediapp.android
 
 import java.io.IOException
+import java.net.URI
 import okhttp3.HttpUrl
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
@@ -12,12 +13,18 @@ import org.jsoup.parser.Parser
 private const val MAX_FEED_BYTES = 256L * 1024
 private const val MAX_HTML_HEAD_BYTES = 128L * 1024
 private const val RSS_MIME = "application/rss+xml"
-private const val ACCEPT = "$RSS_MIME, application/xml, text/xml, text/html"
+private const val ATOM_MIME = "application/atom+xml"
+private const val ATOM_NAMESPACE = "http://www.w3.org/2005/Atom"
+private const val ATOM_RELATION_PREFIX = "http://www.iana.org/assignments/relation/"
+private const val FEED_ACCEPT = "$RSS_MIME, $ATOM_MIME"
+private const val ACCEPT = "$FEED_ACCEPT, application/xml, text/xml, text/html"
+private val declaredFeedTypes = setOf(RSS_MIME, ATOM_MIME)
+private val feedXmlTypes = declaredFeedTypes + setOf("application/xml", "text/xml")
 
 internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogProvider {
     override fun supports(source: HttpUrl): Boolean =
         MediaUrlPolicy.allows(source) &&
-            (source.encodedPath.endsWith(".rss", ignoreCase = true) || source.encodedPath.endsWith(".xml", ignoreCase = true))
+            source.pathSegments.last().substringAfterLast('.', "").lowercase() in setOf("rss", "atom", "xml")
 
     override fun supportsCatalog(source: HttpUrl): Boolean = supports(source)
 
@@ -32,7 +39,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             response.checkCatalogResponse(source)
             val mime = response.body?.contentType() ?: throw SearchUnsupportedException()
             when {
-                mime.isRssXml() -> CatalogEntryPoint.Feed(response.rssEntries())
+                mime.isFeedXml() -> CatalogEntryPoint.Feed(response.feedEntries())
                 mime.isHtml() -> CatalogEntryPoint.Website(response.declaredFeeds(mime))
                 else -> throw SearchUnsupportedException()
             }
@@ -49,9 +56,9 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         var lastFailure: IOException? = null
         for (feed in localFeeds.take(2)) {
             val entries = try {
-                client.readCatalogResponse(feed, RSS_MIME, origin) { response ->
+                client.readCatalogResponse(feed, FEED_ACCEPT, origin) { response ->
                     response.checkCatalogResponse(source)
-                    response.rssEntries()
+                    response.feedEntries()
                 }
             } catch (failure: IOException) {
                 lastFailure = failure
@@ -72,25 +79,66 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         return Jsoup.parse(prefix, request.url.toString()).head().select("link[rel][href]")
             .asSequence()
             .filter { it.attr("rel").split(Regex("\\s+")).any { token -> token.equals("alternate", ignoreCase = true) } }
-            .filter { it.attr("type").substringBefore(';').trim().equals(RSS_MIME, ignoreCase = true) }
+            .filter { it.attr("type").substringBefore(';').trim().lowercase() in declaredFeedTypes }
             .mapNotNull { MediaUrlPolicy.resolveReference(request.url, it.attr("href")) }
             .distinct().toList()
     }
 
-    private fun Response.rssEntries(): List<SearchResult> {
+    private fun Response.feedEntries(): List<SearchResult> {
         val body = body ?: throw SearchIncompatibleException()
-        val mime = body.contentType()?.takeIf(MediaType::isRssXml) ?: throw SearchIncompatibleException()
+        val mime = body.contentType()?.takeIf(MediaType::isFeedXml) ?: throw SearchIncompatibleException()
         val source = body.source()
         if (source.request(MAX_FEED_BYTES + 1)) throw SearchIncompatibleException()
         val raw = source.readString(mime.charset() ?: Charsets.UTF_8)
         if (raw.contains("<!DOCTYPE", ignoreCase = true)) throw SearchIncompatibleException()
         val feedUrl = request.url
-        val channel = Jsoup.parse(raw, feedUrl.toString(), Parser.xmlParser())
-            .children().firstOrNull { it.normalName() == "rss" }?.childNamed("channel")
+        val root = Jsoup.parse(raw, feedUrl.toString(), Parser.xmlParser()).firstElementChild()
             ?: throw SearchIncompatibleException()
+        val entries = when {
+            root.normalName() == "rss" && mime.subtype != "atom+xml" -> {
+                val channel = root.childNamed("channel") ?: throw SearchIncompatibleException()
+                channel.children().asSequence().filter { it.normalName() == "item" }.take(120)
+                    .mapNotNull { it.toRssResult(feedUrl) }
+            }
+            root.isAtom("feed") && mime.subtype != "rss+xml" -> {
+                val base = root.atomBase(feedUrl.toUri())
+                root.children().asSequence().filter { it.isAtom("entry") }.take(120)
+                    .mapNotNull { it.toAtomResult(feedUrl, base) }
+            }
+            else -> throw SearchIncompatibleException()
+        }
+        return entries.distinctBy(SearchResult::pageUrl).toList()
+    }
 
-        return channel.children().asSequence().filter { it.normalName() == "item" }.take(120)
-            .mapNotNull { item -> item.toRssResult(feedUrl) }.distinctBy(SearchResult::pageUrl).toList()
+    private fun Element.toAtomResult(feedUrl: HttpUrl, feedBase: URI?): SearchResult? {
+        val title = sanitizeWebPageTitle(children().firstOrNull { it.isAtom("title") }?.text()) ?: return null
+        val base = atomBase(feedBase)
+        val links = children().filter { it.isAtom("link") && it.attr("href").isNotBlank() }
+        val video = links.asSequence()
+            .filter { it.atomRelation() == "enclosure" && it.attr("type").substringBefore(';').trim().lowercase() in VIDEO_FEED_MIME_TYPES }
+            .firstNotNullOfOrNull { it.atomLink(base) }
+        val page = links.asSequence().filter { it.atomRelation() == "alternate" }
+            .mapNotNull { it.atomLink(base) }.firstOrNull { MediaUrlPolicy.sameOrigin(feedUrl, it) }
+        val target = video ?: page ?: return null
+        return SearchResult(title, target, directVideo = video != null, webPage = video == null)
+    }
+
+    private fun Element.isAtom(name: String): Boolean = tag().namespace() == ATOM_NAMESPACE && tag().localName() == name
+
+    private fun Element.atomRelation(): String =
+        if (hasAttr("rel")) attr("rel").removePrefix(ATOM_RELATION_PREFIX) else "alternate"
+
+    private fun Element.atomBase(base: URI?): URI? {
+        val reference = attr("xml:base")
+        return if (reference.isEmpty()) base else resolveAtomReference(base, reference)
+    }
+
+    private fun Element.atomLink(base: URI?): HttpUrl? =
+        resolveAtomReference(atomBase(base), attr("href"))?.toString()?.let(MediaUrlPolicy::parse)
+
+    private fun resolveAtomReference(base: URI?, value: String): URI? {
+        val reference = runCatching { URI(value) }.getOrNull() ?: return null
+        return if (reference.isAbsolute) reference else base?.resolve(reference)
     }
 
     private fun Element.toRssResult(feedUrl: HttpUrl): SearchResult? {
@@ -121,4 +169,4 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
     }
 }
 
-private fun MediaType.isRssXml(): Boolean = "$type/$subtype" in setOf(RSS_MIME, "application/xml", "text/xml")
+private fun MediaType.isFeedXml(): Boolean = "$type/$subtype" in feedXmlTypes

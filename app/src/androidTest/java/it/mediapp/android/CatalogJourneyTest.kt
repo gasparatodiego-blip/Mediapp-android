@@ -42,6 +42,8 @@ import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -172,25 +174,40 @@ class CatalogJourneyTest {
         compose.onNode(missingAdapter).assertIsDisplayed()
     }
 
-    @Test fun discoversRssFromASavedWebsiteAndPlaysItsEnclosure() {
+    @Test fun discoversRssFromASavedWebsiteAndPlaysItsEnclosure() =
+        playVideoFromDeclaredFeed("rss-demo", "Video RSS di collaudo")
+
+    @Test fun discoversAtomFromASavedWebsiteAndPlaysItsEnclosure() =
+        playVideoFromDeclaredFeed("atom-demo", "Video Atom di collaudo")
+
+    private fun playVideoFromDeclaredFeed(path: String, title: String) {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        check(library.addSource("https://publisher.example/rss-demo"))
+        val source = "https://publisher.example/$path"
+        check(library.addSource(source))
         val client = fixtureClient()
+        // Load the XML parser on slow emulators before measuring the catalog through Compose.
+        val feed = runBlocking {
+            withTimeout(MILESTONE_TIMEOUT_MS) { RssCatalogProvider(client).browse(source.toHttpUrl()) }
+        }
+        assertEquals(listOf(title, "Episodio sul sito"), feed.map { it.title })
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
         val providers = publicSearchProviders(client)
         val search = SearchViewModel(SearchCoordinator(providers))
         val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
         compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
-        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.size == 2 }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) {
+            search.homeCatalog.value.run { sourceReports.isNotEmpty() && !loading }
+        }
         val catalog = search.homeCatalog.value
+        assertEquals(catalog.sourceReports.toString(), 2, catalog.results.size)
         assertTrue(catalog.results.any { it.webPage })
         assertTrue(catalog.results.any { it.directVideo })
         assertTrue(search.canBrowse(library.sources.value.single()))
 
         val content = compose.onNodeWithTag("mediapp_screen_content")
-        val shelf = hasTestTag("home-source-shelf:https://publisher.example/rss-demo")
+        val shelf = hasTestTag("home-source-shelf:$source")
         content.performScrollToNode(shelf)
         compose.onNode(hasAnyAncestor(shelf) and hasText(label(R.string.home_see_all))).assertIsDisplayed()
         val page = hasTestTag("home-poster:https://publisher.example/episodes/42")
@@ -201,7 +218,7 @@ class CatalogJourneyTest {
         content.performScrollToNode(hasTestTag("home_hero"))
         compose.onNode(hasAnyAncestor(hasTestTag("home_hero")) and hasText(label(R.string.search_catalog_play)))
             .performClick()
-        awaitPlayback(link, "Video RSS di collaudo")
+        awaitPlayback(link, title)
         assertEquals("https://publisher.example/fixture.mp4", link.state.value.libraryUrl)
     }
 
@@ -871,6 +888,12 @@ class CatalogJourneyTest {
                     "/webm-demo.html", "/episodes/42" -> """<title>Video WebM autorizzato</title>
                         <video preload="none"><source src="/prima.webm" type="video/webm; codecs=vp8"></video>"""
                         .toResponseBody("text/html".toMediaType())
+                    "/atom-demo" -> """<html><head><link rel="alternate" type="application/atom+xml" href="/episodes.atom"></head></html>"""
+                        .toResponseBody("text/html".toMediaType())
+                    "/episodes.atom" -> """<feed xmlns="http://www.w3.org/2005/Atom">
+                        <entry><title>Video Atom di collaudo</title><link rel="enclosure" type="video/mp4" href="/fixture.mp4"/></entry>
+                        <entry><title>Episodio sul sito</title><link href="/episodes/42"/></entry>
+                        </feed>""".toResponseBody("application/atom+xml".toMediaType())
                     "/rss-demo" -> """<html><head><link rel="alternate" type="application/rss+xml" href="/episodes.rss"></head></html>"""
                         .toResponseBody("text/html".toMediaType())
                     "/episodes.rss" -> """<rss version="2.0"><channel>
