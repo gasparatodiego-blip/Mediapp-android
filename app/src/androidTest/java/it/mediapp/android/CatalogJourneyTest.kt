@@ -180,6 +180,35 @@ class CatalogJourneyTest {
         assertEquals("https://publisher.example/fixture.mp4", link.state.value.libraryUrl)
     }
 
+    @Test fun enrichesASourceTitleWithoutChangingPlayback() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://archive.org/details/prelinger"))
+        val client = fixtureClient()
+        val settings = CatalogMetadataSession(compose.activity, client)
+        check(settings.saveToken(TMDB_FIXTURE_TOKEN))
+        try {
+            val direct = DirectMediaResolver(client)
+            val resolver = HtmlMediaResolver(client, direct)
+            val providers = publicSearchProviders(client)
+            val search = SearchViewModel(SearchCoordinator(providers))
+            val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+            compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+            val hero = compose.onNodeWithTag("home_hero_details")
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { hero.fetchSemanticsNode() }.isSuccess }
+            hero.performClick()
+            val overview = compose.onNodeWithText("Trama arricchita da TMDB")
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { overview.fetchSemanticsNode() }.isSuccess }
+            overview.performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Attrice di prova · Personaggio").performScrollTo().assertIsDisplayed()
+            compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
+            awaitPlayback(link, TITLE)
+            assertEquals(PAGE, link.state.value.libraryUrl)
+        } finally {
+            settings.clearToken()
+        }
+    }
+
     @Test fun showsSavedCatalogArtworkAndPlaysFromHome() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
@@ -562,6 +591,14 @@ class CatalogJourneyTest {
                             <enclosure type="image/png" url="/artwork.png"/></item>
                         </channel></rss>""".toResponseBody("application/rss+xml".toMediaType())
                     "/artwork.png" -> poster.toResponseBody("image/png".toMediaType())
+                    "/3/search/multi" -> {
+                        check(request.header("Authorization") == "Bearer $TMDB_FIXTURE_TOKEN")
+                        """{"results":[{"id":77,"media_type":"movie","title":"$TITLE","release_date":"1935-03-01"}]}"""
+                            .toResponseBody("application/json".toMediaType())
+                    }
+                    "/3/movie/77" -> """{"id":77,"title":"$TITLE","overview":"Trama arricchita da TMDB",
+                        "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]}}"""
+                        .toResponseBody("application/json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4",
                     COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {
@@ -581,6 +618,7 @@ class CatalogJourneyTest {
             }.build()
         }
 
+        private const val TMDB_FIXTURE_TOKEN = "tokentest_local_fixture_only"
         const val PAGE = "https://archive.org/details/phase6-film"
         const val TITLE = "Film di collaudo"
         const val SERIES = "Serie di collaudo"

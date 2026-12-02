@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -117,6 +118,8 @@ internal fun MediappScreen(
 ) {
     val library = requireNotNull(model.library)
     val sourceImporter = remember(client) { SourceListImporter(client) }
+    val context = LocalContext.current.applicationContext
+    val metadata = remember(context, client) { CatalogMetadataSession(context, client) }
     MaterialTheme(
         colorScheme = MediaHubColors,
     ) {
@@ -173,6 +176,7 @@ internal fun MediappScreen(
                         canBrowseCatalog = searchModel::canBrowse,
                         onBrowseCatalog = searchModel::browseCatalog,
                         artworkClient = client,
+                        metadata = metadata,
                         onScan = { scanRequested = true },
                         onOpenScanResult = { openLink(it.source.url) },
                         onOpenLink = openLink,

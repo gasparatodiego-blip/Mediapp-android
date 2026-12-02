@@ -103,8 +103,10 @@ internal fun HomeScreen(
     onOpenSavedLink: (String) -> Unit = onOpenLink,
     homeCatalog: HomeCatalogState = HomeCatalogState(),
     onRefreshHomeCatalog: () -> Unit = {},
+    metadata: CatalogMetadataSession? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
+    var showMetadataSettings by remember { mutableStateOf(false) }
     var selectedTitle by remember { mutableStateOf<SearchResult?>(null) }
     var linkInput by rememberSaveable { mutableStateOf("") }
     var pendingSourceRemoval by rememberSaveable { mutableStateOf<String?>(null) }
@@ -184,12 +186,16 @@ internal fun HomeScreen(
         }
     }
 
+    if (showMetadataSettings && metadata != null) {
+        TmdbTokenDialog(metadata) { showMetadataSettings = false }
+    }
     if (tab == HomeTab.Start) selectedTitle?.takeIf { it in catalog.results }?.let { result ->
         CatalogDetailsDialog(
             result = result,
             onDismiss = { selectedTitle = null },
             onOpen = { openCatalogTitle(result) },
             onPlayEpisodes = onPlayEpisodes,
+            metadata = metadata,
         )
     }
 
@@ -336,13 +342,18 @@ internal fun HomeScreen(
                             remoteQuery, { remoteQuery = it }, searchState, hasEnabledSources,
                             submitSearch, onOpenLink, library, onToggleSaved, onToggleFavorite, onCancelSearch,
                             artworkClient, onBrowseCatalog, onOpenCatalogLink, onPlayDeclaredVideo, onPlayEpisodes,
-                            onOpenWebPage = onBrowseLink,
+                            onOpenWebPage = onBrowseLink, metadata = metadata,
                         )
                         HomeTab.Sources -> {
                             item { LinkEntryCard(linkInput, { linkInput = it }, openInput, pasteLink) {
                                 focus.clearFocus()
                                 onBrowseLink(linkInput.trim())
                             } }
+                            if (metadata != null) item(key = "metadata-settings") {
+                                TextButton(onClick = { showMetadataSettings = true }) {
+                                    Text(stringResource(R.string.tmdb_settings))
+                                }
+                            }
                             item { SectionTitle(R.string.hub_configured) }
                             item {
                                 OutlinedTextField(
