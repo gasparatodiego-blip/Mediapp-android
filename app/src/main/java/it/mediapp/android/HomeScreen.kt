@@ -480,6 +480,20 @@ internal fun HomeScreen(
                                             searchSourceMessage(report, catalog = true),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
+                                        report.externalFeed?.toString()?.let(MediappLibrary::storableUrl)?.takeIf { feed ->
+                                            sources.none { it.url == feed }
+                                        }?.let { feed ->
+                                            TextButton(
+                                                enabled = !addingSource,
+                                                onClick = {
+                                                    sourceInput = feed
+                                                    sourceResult = null
+                                                    sourceScope.launch { listState.scrollToItem(0) }
+                                                },
+                                            ) {
+                                                Text(stringResource(R.string.home_catalog_use_feed))
+                                            }
+                                        }
                                     }
                                     if (resolution != null) {
                                         Text(scanStatus(resolution), color = MaterialTheme.colorScheme.onSurfaceVariant)

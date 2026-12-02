@@ -56,6 +56,30 @@ class RssCatalogProviderTest {
         assertTrue(report.results.isEmpty())
     }
 
+    @Test fun reportsAnExternalFeedAndReadsItOnlyWhenConfiguredSeparately() = runBlocking {
+        val requests = mutableListOf<String>()
+        val feed = "https://catalog.example/feed/"
+        val client = fixture(requests) { path ->
+            if (path == "/") """<head>
+                <link rel="alternate" type="application/rss+xml" href="$feed">
+                </head>""" to "text/html"
+            else """<rss version="2.0"><channel>
+                <item><title>Film di prova</title><link>/video/1</link></item>
+                </channel></rss>""" to "application/rss+xml"
+        }
+        val coordinator = SearchCoordinator(publicSearchProviders(client))
+        val original = coordinator.browse(source)
+        assertEquals(SearchSourceStatus.ExternalFeed, original.sources.single().status)
+        assertEquals(feed, original.sources.single().externalFeed.toString())
+        assertTrue(original.results.isEmpty())
+        assertEquals(listOf(source.url), requests)
+
+        val catalog = coordinator.browse(SavedSource(feed))
+        assertEquals(SearchSourceStatus.Found, catalog.sources.single().status)
+        assertEquals(listOf("https://catalog.example/video/1"), catalog.results.map { it.pageUrl.toString() })
+        assertEquals(listOf(source.url, feed), requests)
+    }
+
     @Test fun rejectsFeedsWithDoctypeWithoutRequestingAnExternalResource() = runBlocking {
         val requests = mutableListOf<String>()
         val client = fixture(requests) {

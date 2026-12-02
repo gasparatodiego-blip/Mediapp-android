@@ -75,6 +75,8 @@
     <string name="home_catalog_loading">Caricamento delle tue sorgenti…</string>
     <string name="home_catalog_source_empty">Il catalogo non ha restituito titoli.</string>
     <string name="home_catalog_source_unsupported">Manca un adattatore di catalogo per questa sorgente.</string>
+    <string name="home_catalog_external_feed">Questa sorgente dichiara un feed RSS su %1$s.</string>
+    <string name="home_catalog_use_feed">Usa il link del feed</string>
     <string name="home_catalog_from_site">Dal catalogo di %1$s</string>
     <string name="home_featured">In evidenza</string>
 </resources>

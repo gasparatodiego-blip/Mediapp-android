@@ -45,13 +45,14 @@ internal data class SearchResult(
 internal data class CatalogEpisode(val season: Int, val number: Int, val title: String, val videoUrl: HttpUrl)
 
 internal enum class SearchSourceStatus {
-    Found, Empty, Unsupported, Invalid, Timeout, NetworkError, Incompatible,
+    Found, Empty, Unsupported, Invalid, Timeout, NetworkError, Incompatible, ExternalFeed,
 }
 
 internal data class SearchSourceReport(
     val source: SavedSource,
     val status: SearchSourceStatus,
     val count: Int = 0,
+    val externalFeed: HttpUrl? = null,
 )
 
 internal data class SearchReport(
@@ -61,6 +62,7 @@ internal data class SearchReport(
 
 internal class SearchIncompatibleException(val accessDenied: Boolean = false) : IOException()
 internal class SearchUnsupportedException : IOException()
+internal class ExternalCatalogFeedException(val url: HttpUrl) : IOException()
 
 internal class SearchCoordinator(private val providers: List<SearchProvider>) {
     private val permits = Semaphore(3)
@@ -75,7 +77,7 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
             return SearchReport(emptyList(), listOf(SearchSourceReport(source, SearchSourceStatus.Unsupported)))
         }
         val answer = permits.withPermit { queryProvider { provider.browse(url) } }
-        return SearchReport(answer.results, listOf(SearchSourceReport(source, answer.status, answer.results.size)))
+        return SearchReport(answer.results, listOf(answer.reportFor(source)))
     }
 
     private fun catalogProvider(source: SavedSource, discover: Boolean = true): Pair<CatalogProvider, HttpUrl>? {
@@ -132,7 +134,7 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
             val reports = pending.mapIndexedNotNull { sourceIndex, (source, _) ->
                 val available = answers[sourceIndex] ?: return@mapIndexedNotNull null
                 available.results.forEach { results.putIfAbsent(it.pageUrl, it) }
-                SearchSourceReport(source, available.status, available.results.size)
+                available.reportFor(source)
             }
             report = SearchReport(results.values.toList(), reports)
             ensureActive()
@@ -166,6 +168,8 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
             } ?: SourceAnswer(SearchSourceStatus.Timeout)
         } catch (_: SearchUnsupportedException) {
             SourceAnswer(SearchSourceStatus.Unsupported)
+        } catch (error: ExternalCatalogFeedException) {
+            SourceAnswer(SearchSourceStatus.ExternalFeed, externalFeed = error.url)
         } catch (_: SearchIncompatibleException) {
             SourceAnswer(SearchSourceStatus.Incompatible)
         } catch (_: BlockedMediaRequest) {
@@ -179,5 +183,8 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
     private data class SourceAnswer(
         val status: SearchSourceStatus,
         val results: List<SearchResult> = emptyList(),
-    )
+        val externalFeed: HttpUrl? = null,
+    ) {
+        fun reportFor(source: SavedSource) = SearchSourceReport(source, status, results.size, externalFeed)
+    }
 }
