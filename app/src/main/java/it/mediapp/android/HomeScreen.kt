@@ -187,7 +187,11 @@ internal fun HomeScreen(
     }
 
     if (showMetadataSettings && metadata != null) {
-        TmdbTokenDialog(metadata) { showMetadataSettings = false }
+        TmdbTokenDialog(
+            metadata,
+            onOpenWebPage = onBrowseLink,
+            onDismiss = { showMetadataSettings = false },
+        )
     }
     if (tab == HomeTab.Start) selectedTitle?.takeIf { it in catalog.results }?.let { result ->
         CatalogDetailsDialog(
@@ -195,6 +199,7 @@ internal fun HomeScreen(
             onDismiss = { selectedTitle = null },
             onOpen = { openCatalogTitle(result) },
             onPlayEpisodes = onPlayEpisodes,
+            onOpenWebPage = onBrowseLink,
             metadata = metadata,
         )
     }

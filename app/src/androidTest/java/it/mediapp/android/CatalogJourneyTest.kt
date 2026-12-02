@@ -32,6 +32,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -204,6 +205,38 @@ class CatalogJourneyTest {
             compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
             awaitPlayback(link, TITLE)
             assertEquals(PAGE, link.state.value.libraryUrl)
+        } finally {
+            settings.clearToken()
+        }
+    }
+
+    @Test fun opensTmdbTrailerInMediappBrowser() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://archive.org/details/prelinger"))
+        val client = fixtureClient().newBuilder()
+            .dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 1, 1, 1))) }
+            .build()
+        val settings = CatalogMetadataSession(compose.activity, client)
+        check(settings.saveToken(TMDB_FIXTURE_TOKEN))
+        try {
+            val direct = DirectMediaResolver(client)
+            val resolver = HtmlMediaResolver(client, direct)
+            val providers = publicSearchProviders(client)
+            val search = SearchViewModel(SearchCoordinator(providers))
+            val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+            compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+            val hero = compose.onNodeWithTag("home_hero_details")
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { hero.fetchSemanticsNode() }.isSuccess }
+            hero.performClick()
+            val trailer = compose.onNodeWithText("Trailer di collaudo")
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { trailer.fetchSemanticsNode() }.isSuccess }
+            trailer.performScrollTo().performClick()
+            val close = compose.onNodeWithText(label(R.string.web_session_close))
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { close.fetchSemanticsNode() }.isSuccess }
+            close.assertIsDisplayed()
+            compose.onNodeWithText("www.youtube.com").assertIsDisplayed()
+            assertEquals("https://www.youtube.com/watch?v=abcdefghi_1", link.state.value.input)
         } finally {
             settings.clearToken()
         }
@@ -597,7 +630,8 @@ class CatalogJourneyTest {
                             .toResponseBody("application/json".toMediaType())
                     }
                     "/3/movie/77" -> """{"id":77,"title":"$TITLE","overview":"Trama arricchita da TMDB",
-                        "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]}}"""
+                        "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]},
+                        "videos":{"results":[{"name":"Trailer di collaudo","type":"Trailer","site":"YouTube","key":"abcdefghi_1"}]}}"""
                         .toResponseBody("application/json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4",
