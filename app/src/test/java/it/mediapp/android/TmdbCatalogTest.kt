@@ -76,32 +76,30 @@ class TmdbCatalogTest {
         assertEquals(listOf("api.themoviedb.org"), requests.map { it.url.host })
     }
 
-    @Test fun discoversMoviesAndSeriesByItalianSubscriptionPlatform() = runBlocking {
-        val requests = mutableListOf<Request>()
+    @Test fun classifiesOnlySourceTitlesUsingItalianSubscriptionOffers() = runBlocking {
+        val requests = java.util.concurrent.ConcurrentLinkedQueue<Request>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
-            val result = if (request.url.encodedPath.endsWith("/movie")) {
-                """{"id":10,"title":"Film","release_date":"2025-01-02","poster_path":"/film.jpg"}"""
-            } else {
-                """{"id":20,"name":"Serie","first_air_date":"2024-01-02","poster_path":"/serie.jpg"}"""
+            val body = when (request.url.encodedPath) {
+                "/3/search/multi" -> """{"results":[{"id":10,"media_type":"movie","title":"Il viaggio"}]}"""
+                "/3/movie/10/watch/providers" -> """{"results":{"IT":{"flatrate":[{"provider_id":8}],
+                    "rent":[{"provider_id":119}]},"US":{"flatrate":[{"provider_id":337}]}}}"""
+                "/3/tv/20/watch/providers" -> """{"results":{"IT":{"flatrate":[{"provider_id":119}]}}}"""
+                else -> error("Endpoint inatteso")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
-                .body("""{"results":[$result,$result]}""".toResponseBody("application/json".toMediaType())).build()
+                .body(body.toResponseBody("application/json".toMediaType())).build()
         }.build()
-        val catalog = TmdbCatalog(client)
-        val movie = catalog.discover(StreamingPlatform.Netflix, TmdbKind.Movie, "fixture-token").single()
-        val series = catalog.discover(StreamingPlatform.PrimeVideo, TmdbKind.Tv, "fixture-token").single()
-        assertEquals(listOf("/3/discover/movie", "/3/discover/tv"), requests.map { it.url.encodedPath })
-        assertEquals(listOf("8", "119"), requests.map { it.url.queryParameter("with_watch_providers") })
-        assertTrue(requests.all {
-            it.url.host == "api.themoviedb.org" && it.header("Authorization") == "Bearer fixture-token" &&
-                it.url.queryParameter("watch_region") == "IT" &&
-                it.url.queryParameter("with_watch_monetization_types") == "flatrate" &&
-                it.url.queryParameter("language") == "it-IT"
-        })
-        assertEquals("https://www.themoviedb.org/movie/10", movie.identity.page.toString())
-        assertEquals("https://image.tmdb.org/t/p/w185/serie.jpg", series.poster.toString())
-        assertEquals(TmdbIdentity(TmdbKind.Tv, 20), series.identity)
+        val film = SearchResult("Il viaggio", "https://source.example/film.mp4".toHttpUrl(), directVideo = true)
+        val series = SearchResult("La serie", "https://source.example/series".toHttpUrl(), webPage = true)
+        val ambiguous = SearchResult("Titolo assente", "https://source.example/other".toHttpUrl(), webPage = true)
+        val scan = TmdbCatalog(client).classifySourceTitles(
+            listOf(film, series, ambiguous), mapOf(series to TmdbIdentity(TmdbKind.Tv, 20)), "fixture-token",
+        )
+        assertEquals(setOf(StreamingPlatform.Netflix), scan.matches[film]?.platforms)
+        assertEquals(SourcePlatformMatch(TmdbKind.Tv, setOf(StreamingPlatform.PrimeVideo)), scan.matches[series])
+        assertEquals(setOf(film, series), scan.matches.keys)
+        assertTrue(requests.all { it.url.host == "api.themoviedb.org" && it.header("Authorization") == "Bearer fixture-token" })
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -22,6 +23,10 @@ internal class CatalogMetadataSession(context: Context, val artworkClient: OkHtt
     private val settings = context.applicationContext.getSharedPreferences("catalog_metadata", Context.MODE_PRIVATE)
     val tmdb = TmdbCatalog(artworkClient)
     var token by mutableStateOf(readToken())
+        private set
+    var matchRevision by mutableStateOf(0)
+        private set
+    var platformRevision by mutableStateOf(0)
         private set
 
     fun saveToken(value: String): Boolean {
@@ -49,6 +54,24 @@ internal class CatalogMetadataSession(context: Context, val artworkClient: OkHtt
 
     fun saveMatch(result: SearchResult, identity: TmdbIdentity) {
         settings.edit().putString("match:${result.pageUrl}", "${identity.kind.path}:${identity.id}").apply()
+        matchRevision += 1
+    }
+
+    fun pinnedPlatforms(result: SearchResult): Set<StreamingPlatform> {
+        val pinned = settings.getStringSet(platformKey(result), null).orEmpty()
+        return StreamingPlatform.entries.filterTo(mutableSetOf()) { it.name in pinned }
+    }
+
+    fun togglePinnedPlatform(result: SearchResult, platform: StreamingPlatform) {
+        val pinned = pinnedPlatforms(result)
+        val updated = if (platform in pinned) pinned - platform else pinned + platform
+        settings.edit().putStringSet(platformKey(result), updated.mapTo(mutableSetOf()) { it.name }).apply()
+        platformRevision += 1
+    }
+
+    private fun platformKey(result: SearchResult): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(result.pageUrl.toString().toByteArray(Charsets.UTF_8))
+        return "platforms:${Base64.encodeToString(digest, Base64.NO_WRAP)}"
     }
 
     fun reviewFor(result: SearchResult): PersonalTitleReview {

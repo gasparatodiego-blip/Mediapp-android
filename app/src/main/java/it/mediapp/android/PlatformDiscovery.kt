@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -37,17 +34,18 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import java.io.IOException
 
 @Composable
 internal fun PlatformDiscovery(
     session: CatalogMetadataSession,
     onSetup: () -> Unit,
-    onOpenWebPage: (String) -> Unit,
+    sourceTitles: List<SearchResult>,
+    sourcesLoading: Boolean,
+    onSelect: (SearchResult) -> Unit,
 ) {
     var platform by rememberSaveable { mutableStateOf<StreamingPlatform?>(null) }
-    var kind by rememberSaveable { mutableStateOf(TmdbKind.Movie) }
-    var title by remember { mutableStateOf<TmdbCandidate?>(null) }
+    var kind by rememberSaveable { mutableStateOf<TmdbKind?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
     val token = session.token
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -59,10 +57,7 @@ internal fun PlatformDiscovery(
             items(StreamingPlatform.entries, key = StreamingPlatform::providerId) { entry ->
                 val active = platform == entry
                 Card(
-                    onClick = {
-                        platform = entry
-                        if (token == null) onSetup()
-                    },
+                    onClick = { platform = entry },
                     modifier = Modifier.width(124.dp).semantics { selected = active }
                         .testTag("streaming-platform:${entry.name}"),
                     shape = RoundedCornerShape(14.dp),
@@ -81,99 +76,76 @@ internal fun PlatformDiscovery(
                 }
             }
         }
-        val selected = platform
-        if (selected == null) return@Column
-        if (token == null) {
-            Text(stringResource(R.string.platform_setup_hint), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onSetup) { Text(stringResource(R.string.tmdb_settings)) }
-            return@Column
+        val selected = platform ?: return@Column
+        val pinned = remember(sourceTitles, session.platformRevision) {
+            sourceTitles.associateWith(session::pinnedPlatforms)
         }
+        val scan = if (token != null && sourceTitles.isNotEmpty()) {
+            key(sourceTitles, token, session.matchRevision, retry) {
+                val state by produceState(PlatformScan()) {
+                    val savedMatches = sourceTitles.mapNotNull { result ->
+                        session.matchFor(result)?.let { result to it }
+                    }.toMap()
+                    value = session.tmdb.classifySourceTitles(sourceTitles, savedMatches, token) { value = it }
+                }
+                state
+            }
+        } else PlatformScan(loading = false)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TmdbKind.entries.forEach { option ->
+            (listOf(null) + TmdbKind.entries).forEach { option ->
                 FilterChip(
                     selected = kind == option,
                     onClick = { kind = option },
                     label = {
-                        Text(stringResource(if (option == TmdbKind.Movie) R.string.tmdb_movie else R.string.tmdb_series))
+                        Text(stringResource(when (option) {
+                            null -> R.string.home_catalog_all
+                            TmdbKind.Movie -> R.string.tmdb_movie
+                            TmdbKind.Tv -> R.string.tmdb_series
+                        }))
                     },
                 )
             }
         }
-        PlatformDataSection(listOf(selected, kind, token), onSetup, { session.tmdb.discover(selected, kind, token) }) { titles ->
-            if (titles.isEmpty()) {
-                Text(stringResource(R.string.platform_empty, selected.label))
-            } else {
-                val byPage = titles.associateBy { it.identity.page }
-                CatalogShelf(
-                    selected.label,
-                    titles.map { SearchResult(it.title, it.identity.page, year = it.year, posterUrl = it.poster) },
-                    session.artworkClient,
-                    onSelect = { title = byPage.getValue(it.pageUrl) },
-                )
-            }
+        val titles = sourceTitles.filter { result ->
+            val match = scan.matches[result]
+            val verifiedKind = match?.kind ?: tmdbLookup(result).kind
+            (kind == null || verifiedKind == kind) &&
+                (selected in pinned[result].orEmpty() || selected in match?.platforms.orEmpty())
+        }
+        if (titles.isNotEmpty()) {
+            CatalogShelf(selected.label, titles, session.artworkClient, onSelect)
+        } else if (!scan.loading && !sourcesLoading) {
+            Text(stringResource(if (sourceTitles.isEmpty()) R.string.home_catalog_empty else R.string.platform_empty))
+        }
+        if (scan.loading || sourcesLoading) {
+            Text(stringResource(R.string.platform_checking), style = MaterialTheme.typography.bodySmall)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (sourceTitles.isNotEmpty() && (token == null || scan.tokenRejected)) {
+            Text(stringResource(if (scan.tokenRejected) R.string.tmdb_token_rejected else R.string.platform_setup_hint))
+            TextButton(onClick = onSetup) { Text(stringResource(R.string.tmdb_settings)) }
+        } else if (scan.incomplete && !scan.loading) {
+            Text(stringResource(R.string.tmdb_error))
+            TextButton(onClick = { retry += 1 }) { Text(stringResource(R.string.search_catalog_refresh)) }
+        }
+        if (scan.matches.isNotEmpty()) {
             Text(stringResource(R.string.tmdb_justwatch_credit), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.tmdb_notice), style = MaterialTheme.typography.bodySmall)
-        }
-        title?.let { candidate ->
-            AlertDialog(
-                onDismissRequest = { title = null },
-                title = { Text(candidate.title) },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlatformDataSection(listOf(candidate.identity, token), {
-                            title = null
-                            onSetup()
-                        }, { session.tmdb.details(candidate.identity, token) }) {
-                            TmdbInformation(it, session) { url ->
-                                title = null
-                                onOpenWebPage(url)
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { title = null }) { Text(stringResource(R.string.search_catalog_close)) }
-                },
-            )
         }
     }
 }
 
 @Composable
-private fun <T : Any> PlatformDataSection(
-    request: List<Any>,
-    onSetup: () -> Unit,
-    load: suspend () -> T,
-    content: @Composable (T) -> Unit,
-) {
-    var retry by remember(request) { mutableIntStateOf(0) }
-    key(request, retry) {
-        val state by produceState<PlatformData<T>>(PlatformData.Loading) {
-            value = try {
-                PlatformData.Loaded(load())
-            } catch (failure: SearchIncompatibleException) {
-                PlatformData.Error(failure.accessDenied)
-            } catch (_: IOException) {
-                PlatformData.Error(false)
-            }
-        }
-        when (val result = state) {
-            PlatformData.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            is PlatformData.Loaded -> content(result.data)
-            is PlatformData.Error -> {
-                Text(stringResource(if (result.tokenRejected) R.string.tmdb_token_rejected else R.string.tmdb_error))
-                TextButton(onClick = {
-                    if (result.tokenRejected) onSetup() else retry += 1
-                }) {
-                    Text(stringResource(if (result.tokenRejected) R.string.tmdb_settings else R.string.search_catalog_refresh))
-                }
-            }
+internal fun PinnedPlatformChoices(result: SearchResult, session: CatalogMetadataSession) {
+    val platforms = remember(result, session.platformRevision) { session.pinnedPlatforms(result) }
+    Text(stringResource(R.string.platform_manual_title), style = MaterialTheme.typography.titleSmall)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(StreamingPlatform.entries, key = StreamingPlatform::providerId) { platform ->
+            FilterChip(
+                selected = platform in platforms,
+                onClick = { session.togglePinnedPlatform(result, platform) },
+                label = { Text(platform.label) },
+            )
         }
     }
-}
-
-private sealed interface PlatformData<out T> {
-    data object Loading : PlatformData<Nothing>
-    data class Loaded<T>(val data: T) : PlatformData<T>
-    data class Error(val tokenRejected: Boolean) : PlatformData<Nothing>
 }

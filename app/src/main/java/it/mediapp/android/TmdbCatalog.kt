@@ -101,16 +101,13 @@ internal class TmdbCatalog(client: OkHttpClient) {
         }.distinctBy(TmdbCandidate::identity).take(10)
     }
 
-    suspend fun discover(platform: StreamingPlatform, kind: TmdbKind, token: String): List<TmdbCandidate> {
-        val url = tmdbApi.newBuilder().addPathSegment("discover").addPathSegment(kind.path)
-            .addQueryParameter("watch_region", "IT")
-            .addQueryParameter("with_watch_providers", platform.providerId.toString())
-            .addQueryParameter("with_watch_monetization_types", "flatrate")
-            .addQueryParameter("include_adult", "false")
-            .addQueryParameter("language", "it-IT")
-            .build()
-        val results = request(url, token).arrayValue("results") ?: throw SearchIncompatibleException()
-        return results.orEmptyObjects().mapNotNull { it.toCandidate(kind) }.distinctBy(TmdbCandidate::identity).take(20)
+    suspend fun subscriptionPlatforms(identity: TmdbIdentity, token: String): Set<StreamingPlatform> {
+        val url = tmdbApi.newBuilder().addPathSegment(identity.kind.path).addPathSegment(identity.id.toString())
+            .addPathSegments("watch/providers").build()
+        val countries = request(url, token).objectValue("results") ?: throw SearchIncompatibleException()
+        val ids = countries.objectValue("IT")?.arrayValue("flatrate").orEmptyObjects()
+            .mapNotNull { it.positiveInt("provider_id") }.toSet()
+        return StreamingPlatform.entries.filterTo(mutableSetOf()) { it.providerId in ids }
     }
 
     suspend fun details(identity: TmdbIdentity, token: String): TmdbDetails {

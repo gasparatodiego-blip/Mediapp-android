@@ -284,7 +284,10 @@ internal fun HomeScreen(
                                 }
                             }
                             if (metadata != null) item(key = "home-platform-discovery") {
-                                PlatformDiscovery(metadata, { showMetadataSettings = true }, onBrowseLink)
+                                PlatformDiscovery(
+                                    metadata, { showMetadataSettings = true }, catalog.results, catalog.loading,
+                                    onSelect = { selectedTitle = it },
+                                )
                             }
                             item(key = "home-catalog-controls") {
                                 HomeCatalogControls(
