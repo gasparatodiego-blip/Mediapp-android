@@ -272,10 +272,12 @@ class CatalogJourneyTest {
                 } else null
             })
         }
-        val watch = compose.onNode(
-            hasAnyAncestor(hasTestTag("home_hero")) and hasText(label(R.string.web_session_watch_in_app)),
-        )
-        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { watch.fetchSemanticsNode() }.isSuccess }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.sourceReports.isNotEmpty() }
+        val catalog = search.homeCatalog.value
+        assertEquals("Esito catalogo: ${catalog.sourceReports}", url, catalog.results.singleOrNull()?.pageUrl.toString())
+        assertTrue(catalog.results.single().webPage)
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(hasTestTag("home_hero"))
+        val watch = compose.onNodeWithText(label(R.string.web_session_watch_in_app))
         watch.assertIsDisplayed().performClick()
         val page = compose.onNodeWithText(title)
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { page.fetchSemanticsNode() }.isSuccess }
