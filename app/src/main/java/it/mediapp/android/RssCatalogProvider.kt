@@ -84,25 +84,36 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         }
 
     private suspend fun readFeedEntries(first: FeedPage, origin: FixedRedirectOrigin, started: TimeMark): List<SearchResult> {
+        if (!first.isAtom) return first.entries
         var page = first
-        val entries = first.entries.associateByTo(linkedMapOf(), SearchResult::pageUrl)
+        val entries = linkedMapOf<HttpUrl, SearchResult>()
+        entries.addAtomEntries(first.entries)
         val visited = mutableSetOf(origin.url, first.url)
-        repeat(MAX_ATOM_PAGES - 1) {
-            if (entries.size >= MAX_FEED_ENTRIES) return entries.values.toList()
-            val next = page.next?.takeIf { MediaUrlPolicy.sameOrigin(first.url, it) && visited.add(it) }
-                ?: return entries.values.toList()
+        for (pageNumber in 2..MAX_ATOM_PAGES) {
+            if (entries.size >= MAX_FEED_ENTRIES) break
+            val next = page.next?.takeIf { MediaUrlPolicy.sameOrigin(first.url, it) && visited.add(it) } ?: break
             val remaining = ATOM_REQUEST_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
             page = try {
                 withTimeoutOrNull(remaining) { requestFeedPage(next, origin) }
                     ?: throw SocketTimeoutException("Atom continuation timed out")
             } catch (error: IOException) {
                 if (entries.isEmpty()) throw error
-                return entries.values.toList()
+                break
             }
-            if (page.url != next && !visited.add(page.url)) return entries.values.toList()
-            page.entries.forEach { if (entries.size < MAX_FEED_ENTRIES) entries.putIfAbsent(it.pageUrl, it) }
+            if (page.url != next && !visited.add(page.url)) break
+            entries.addAtomEntries(page.entries)
         }
-        return entries.values.toList()
+        return entries.values.sortedByDescending(SearchResult::directVideo)
+    }
+
+    private fun MutableMap<HttpUrl, SearchResult>.addAtomEntries(results: List<SearchResult>) {
+        for (entry in results) {
+            val existing = this[entry.pageUrl]
+            if (existing != null && entry.directVideo && !existing.directVideo) {
+                remove(entry.pageUrl)
+            }
+            if (size < MAX_FEED_ENTRIES) putIfAbsent(entry.pageUrl, entry)
+        }
     }
 
     private fun Response.declaredFeeds(mime: MediaType): List<HttpUrl> {
@@ -138,10 +149,10 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             root.isAtom("feed") && mime.subtype != "rss+xml" -> {
                 val base = root.atomBase(feedUrl.toUri())
                 val entries = root.children().asSequence().filter { it.isAtom("entry") }.take(MAX_FEED_ENTRIES)
-                    .mapNotNull { it.toAtomResult(feedUrl, base) }.distinctBy(SearchResult::pageUrl).toList()
+                    .mapNotNull { it.toAtomResult(feedUrl, base) }.toList()
                 val next = root.children().asSequence().filter { it.isAtom("link") && it.atomRelation() == "next" }
                     .firstNotNullOfOrNull { it.atomLink(base) }
-                FeedPage(feedUrl, entries, next)
+                FeedPage(feedUrl, entries, next, isAtom = true)
             }
             else -> throw SearchIncompatibleException()
         }
@@ -203,7 +214,12 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
 
     private fun Element.childNamed(name: String): Element? = children().firstOrNull { it.normalName() == name }
 
-    private data class FeedPage(val url: HttpUrl, val entries: List<SearchResult>, val next: HttpUrl? = null)
+    private data class FeedPage(
+        val url: HttpUrl,
+        val entries: List<SearchResult>,
+        val next: HttpUrl? = null,
+        val isAtom: Boolean = false,
+    )
 
     private sealed interface CatalogEntryPoint {
         data class Feed(val page: FeedPage) : CatalogEntryPoint
