@@ -25,13 +25,11 @@ internal fun publicSearchProviders(client: OkHttpClient): List<SearchProvider> =
     listOf(VideoJsonFeedProvider(client), CommonsSearchProvider(client), ArchiveSearchProvider(client), RssCatalogProvider(client))
 
 private val commonsOrigin = "https://commons.wikimedia.org/".toHttpUrl()
-private val commonsUploadOrigin = "https://upload.wikimedia.org/".toHttpUrl()
 private val commonsNativeVideoTypes = setOf("video/mp4", "video/webm")
 private val commonsNativeVideoExtensions = setOf("mp4", "webm")
 private const val COMMONS_UPLOAD_PATH = "/wikipedia/commons/"
 private val archiveOrigin = "https://archive.org/".toHttpUrl()
 private const val MAX_API_RESPONSE_BYTES = 256L * 1024
-private const val API_USER_AGENT = "Mediapp/0.1 (Android; https://github.com/gasparatodiego-blip/Mediapp-android)"
 private val searchJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 private val commonsFreeLicense = Regex("CC (?:BY(?:-SA)? [1-4]\\.[05]|Zero)|CC0(?: 1\\.0)?|Public domain", RegexOption.IGNORE_CASE)
 private val archiveFreeLicensePath = Regex("/(?:licenses/(?:by|by-sa)/[1-4]\\.[05]|publicdomain/(?:zero|mark)/1\\.0|licenses/publicdomain)/?")
@@ -401,7 +399,7 @@ internal suspend fun <T> OkHttpClient.readCatalogResponse(
 ): T = suspendCancellableCoroutine { continuation ->
     val request = Request.Builder().url(url)
         .header("Accept", accept)
-        .header("User-Agent", API_USER_AGENT)
+        .header("User-Agent", MEDIAPP_USER_AGENT)
         .tag(FixedRedirectOrigin::class.java, fixedOrigin)
         .apply { authorization?.let { header("Authorization", it) } }
         .build()

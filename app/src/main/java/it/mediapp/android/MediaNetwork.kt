@@ -7,10 +7,15 @@ import java.net.URI
 import java.util.concurrent.TimeUnit
 import okhttp3.Dns
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
+
+internal val commonsUploadOrigin = "https://upload.wikimedia.org/".toHttpUrl()
+internal val MEDIAPP_USER_AGENT =
+    "Mediapp/${BuildConfig.VERSION_NAME} (Android; https://github.com/gasparatodiego-blip/Mediapp-android)"
 
 internal object MediaUrlPolicy {
     fun parse(input: String): HttpUrl? {
@@ -87,7 +92,12 @@ internal class MediaRedirects : Interceptor {
             if (!MediaUrlPolicy.allows(request.url) ||
                 fixedOrigin != null && !MediaUrlPolicy.sameOrigin(fixedOrigin, request.url)
             ) throw BlockedMediaRequest()
-            val response = chain.proceed(request)
+            val outbound = if (MediaUrlPolicy.sameOrigin(request.url, commonsUploadOrigin)) {
+                request.newBuilder().header("User-Agent", MEDIAPP_USER_AGENT).build()
+            } else {
+                request
+            }
+            val response = chain.proceed(outbound)
             if (response.code !in REDIRECT_CODES) return response
             val location = response.header("Location")
             response.close()
