@@ -264,6 +264,26 @@ class CatalogJourneyTest {
         }
     }
 
+    @Test fun playsAWebmDeclaredByAnAuthorizedHtmlPage() {
+        val url = "https://publisher.example/webm-demo.html"
+        val title = "Video WebM autorizzato"
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        link.edit(url)
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        compose.onNodeWithText(label(R.string.analyze)).performScrollTo().performClick()
+        awaitPlayback(link, title)
+        assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
+        assertEquals(url, link.state.value.libraryUrl)
+    }
+
     @Test fun opensCatalogEpisodeBrowserAndClosesToHome() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
@@ -711,6 +731,9 @@ class CatalogJourneyTest {
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
+                    "/webm-demo.html" -> """<title>Video WebM autorizzato</title>
+                        <video preload="none"><source src="/prima.webm" type="video/webm; codecs=vp8"></video>"""
+                        .toResponseBody("text/html".toMediaType())
                     "/rss-demo" -> """<html><head><link rel="alternate" type="application/rss+xml" href="/episodes.rss"></head></html>"""
                         .toResponseBody("text/html".toMediaType())
                     "/episodes.rss" -> """<rss version="2.0"><channel>

@@ -113,6 +113,7 @@ class HtmlMediaResolverTest {
             "og:video" to "video/mp4",
             "og:video:url" to "application/vnd.apple.mpegurl",
             "og:video" to "application/dash+xml",
+            "og:video" to "video/webm; codecs=vp9",
         )) {
             val html = """
                 <head>
@@ -134,7 +135,7 @@ class HtmlMediaResolverTest {
         val incompatible = """
             <head>
                 <meta property="og:video:secure_url" content="https://media.example.net/clip">
-                <meta property="og:video:type" content="video/webm">
+                <meta property="og:video:type" content="video/quicktime">
             </head>
         """.trimIndent()
         assertTrue(extractVideoUrls(incompatible, page).isEmpty())
@@ -178,12 +179,13 @@ class HtmlMediaResolverTest {
         }
     }
 
-    @Test fun keepsDeclaredHlsAndDashWhileFilteringOtherTypes() {
+    @Test fun keepsDeclaredHlsDashAndWebmWhileFilteringOtherTypes() {
         val html = """
             <video>
               <source src="master" type="application/vnd.apple.mpegurl">
               <source src="manifest.mpd" type="application/dash+xml">
-              <source src="other.webm" type="video/webm">
+              <source src="clip.webm" type="video/webm; codecs=vp8">
+              <source src="other.mov" type="video/quicktime">
             </video>
         """.trimIndent()
 
@@ -191,6 +193,7 @@ class HtmlMediaResolverTest {
             listOf(
                 "https://media.example.com/watch/master".toHttpUrl(),
                 "https://media.example.com/watch/manifest.mpd".toHttpUrl(),
+                "https://media.example.com/watch/clip.webm".toHttpUrl(),
             ),
             extractVideoUrls(html, page),
         )

@@ -207,3 +207,7 @@ Il CDN Wikimedia può rifiutare gli User-Agent generici. Mediapp si identifica c
 ### Allegati WebM nei cataloghi
 
 Mediapp riconosce gli allegati `video/webm` dichiarati nei cataloghi JSON Feed e RSS. Il catalogo JSON Feed legge il tipo anche quando include parametri come `codecs`. Gli allegati devono ancora superare il rilevamento del formato HTTPS e i controlli di Media3. La coda della serie può includere episodi provenienti dalle pagine successive del feed. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
+
+### WebM dichiarato nelle pagine
+
+Il resolver HTML nativo include le sorgenti WebM dichiarate nel video HTML o nei metadati Open Graph. La verifica nativa richiede ancora il tipo di risposta `video/webm` e l’intestazione EBML prima di passare a Media3. La scansione delle pagine dinamiche in WebView conserva il comportamento attuale. [Elemento HTML video](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video) · [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
