@@ -129,13 +129,27 @@ internal class MediappLibrary(
         )
     }
 
+    fun addSource(url: String): Boolean = addSources(listOf(url)).added == 1
+
     @Synchronized
-    fun addSource(url: String): Boolean {
-        val canonical = storableUrl(url) ?: return false
+    fun addSources(urls: List<String>): SourceBatchResult {
         val current = savedSources.value
-        if (current.size >= MAX_SAVED_SOURCES || current.any { it.url == canonical }) return false
-        saveSources(current + SavedSource(canonical))
-        return true
+        val known = current.mapTo(mutableSetOf(), SavedSource::url)
+        val additions = mutableListOf<SavedSource>()
+        var duplicate = 0
+        var invalid = 0
+        var overLimit = 0
+        for (url in urls) {
+            val canonical = storableUrl(url)
+            when {
+                canonical == null -> invalid++
+                !known.add(canonical) -> duplicate++
+                current.size + additions.size >= MAX_SAVED_SOURCES -> overLimit++
+                else -> additions.add(SavedSource(canonical))
+            }
+        }
+        if (additions.isNotEmpty()) saveSources(current + additions)
+        return SourceBatchResult(additions.size, duplicate, invalid, overLimit)
     }
 
     @Synchronized

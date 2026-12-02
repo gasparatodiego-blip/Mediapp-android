@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: Int, val icon: Int) {
     Start(R.string.home_tab_start, R.drawable.nav_start),
@@ -101,6 +103,7 @@ internal fun HomeScreen(
     onPlayDeclaredVideo: (SearchResult) -> Unit = { onOpenLink(it.pageUrl.toString()) },
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
     onOpenSavedLink: (String) -> Unit = onOpenLink,
+    onImportSources: (suspend (String) -> SourceImportResult)? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by rememberSaveable { mutableStateOf("") }
@@ -109,6 +112,9 @@ internal fun HomeScreen(
     var sourceInput by rememberSaveable { mutableStateOf("") }
     var sourceError by remember { mutableStateOf(false) }
     var sourceAdded by remember { mutableStateOf(false) }
+    var importingSources by remember { mutableStateOf(false) }
+    var importResult by remember { mutableStateOf<SourceImportResult?>(null) }
+    val importScope = rememberCoroutineScope()
     val destinationState = rememberSaveableStateHolder()
     val clipboard = LocalClipboard.current.nativeClipboard
     val focus = LocalFocusManager.current
@@ -141,6 +147,7 @@ internal fun HomeScreen(
         if (canSubmitFromHome) submitSearch()
     }
     val addSource = {
+        importResult = null
         sourceAdded = onAddSource(sourceInput.trim())
         if (sourceAdded) {
             sourceInput = ""
@@ -277,9 +284,11 @@ internal fun HomeScreen(
                                         sourceInput = it
                                         sourceError = false
                                         sourceAdded = false
+                                        importResult = null
                                     },
                                     label = { Text(stringResource(R.string.home_source_url)) },
                                     modifier = Modifier.fillMaxWidth(),
+                                    enabled = !importingSources,
                                     singleLine = true,
                                     isError = sourceError,
                                     supportingText = if (sourceError) {
@@ -293,8 +302,41 @@ internal fun HomeScreen(
                             }
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    OutlinedButton(onClick = addSource, modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(onClick = addSource, enabled = !importingSources,
+                                        modifier = Modifier.fillMaxWidth()) {
                                         Text(stringResource(R.string.home_add_source))
+                                    }
+                                    onImportSources?.let { importList ->
+                                        OutlinedButton(
+                                            enabled = !importingSources && sourceInput.isNotBlank(),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                val input = sourceInput.trim()
+                                                focus.clearFocus()
+                                                sourceAdded = false
+                                                sourceError = false
+                                                importResult = null
+                                                importingSources = true
+                                                importScope.launch {
+                                                    try {
+                                                        val result = importList(input)
+                                                        if (result is SourceImportResult.Imported && result.result.added > 0) {
+                                                            sourceInput = ""
+                                                        }
+                                                        importResult = result
+                                                    } finally {
+                                                        importingSources = false
+                                                    }
+                                                }
+                                            },
+                                        ) { Text(stringResource(R.string.home_import_sources)) }
+                                    }
+                                    if (importingSources) {
+                                        Text(stringResource(R.string.home_import_sources_loading))
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    }
+                                    importResult?.let { result ->
+                                        Text(sourceImportMessage(result))
                                     }
                                     if (sourceAdded) {
                                         Text(stringResource(R.string.home_source_added), color = MaterialTheme.colorScheme.primary)
@@ -440,6 +482,16 @@ internal fun HomeScreen(
         }
     }
 
+}
+
+@Composable
+private fun sourceImportMessage(result: SourceImportResult): String = when (result) {
+    SourceImportResult.InvalidUrl -> stringResource(R.string.home_import_sources_invalid_url)
+    SourceImportResult.InvalidList -> stringResource(R.string.home_import_sources_invalid_list)
+    SourceImportResult.Unavailable -> stringResource(R.string.home_import_sources_unavailable)
+    is SourceImportResult.Imported -> with(result.result) {
+        stringResource(R.string.home_import_sources_result, added, duplicate, invalid, overLimit)
+    }
 }
 
 @Composable

@@ -42,6 +42,36 @@ import org.junit.runner.RunWith
 class CatalogJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun importsPublicSourcesFromAPastedTextList() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        val sourcesTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_sources))
+        compose.onNode(sourcesTab).performClick()
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val sourceField = hasSetTextAction() and hasText(label(R.string.home_source_url))
+        content.performScrollToNode(sourceField)
+        compose.onNode(sourceField).performTextInput("https://lists.example/raw/example")
+        val importButton = label(R.string.home_import_sources)
+        content.performScrollToNode(hasText(importButton))
+        compose.onNodeWithText(importButton).performClick()
+        compose.waitUntil(20_000) { library.sources.value.size == 2 }
+        assertEquals(
+            listOf("https://archive.org/details/prelinger", "https://commons.wikimedia.org/"),
+            library.sources.value.map(SavedSource::url),
+        )
+        val summary = compose.activity.getString(R.string.home_import_sources_result, 2, 1, 0, 0)
+        content.performScrollToNode(hasText(summary))
+        compose.onNodeWithText(summary).assertExists()
+    }
+
     @Test fun addsCatalogThenChoosesAndPlaysAFilm() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
@@ -333,6 +363,8 @@ class CatalogJourneyTest {
                 val url = request.url
                 val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
                 val body = when (url.encodedPath) {
+                    "/raw/example" -> ("https://archive.org/details/prelinger\nhttps://commons.wikimedia.org/\n" +
+                        "https://commons.wikimedia.org").toResponseBody("text/plain".toMediaType())
                     "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
                     "/w/api.php" -> commons.toResponseBody("application/json".toMediaType())
                     "/services/img/phase6-film" -> {
