@@ -367,4 +367,4 @@ internal fun SearchSourceSuggestions(sources: List<SavedSource>, onAdd: (String)
 }
 
 internal fun SearchResult.catalogActionLabel(): Int =
-    if (webPage) R.string.web_session_open_site else R.string.search_catalog_play
+    if (webPage) R.string.web_session_watch_in_app else R.string.search_catalog_play
