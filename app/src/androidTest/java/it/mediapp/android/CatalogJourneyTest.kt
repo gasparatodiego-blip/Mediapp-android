@@ -94,6 +94,29 @@ class CatalogJourneyTest {
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
     }
 
+    @Test fun analyzesACommonsLinkFromSourcesAndPlaysWithoutAnHtmlProbe() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        val sourcesTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_sources))
+        compose.onNode(sourcesTab).performClick()
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val field = hasSetTextAction() and hasText(label(R.string.video_url))
+        content.performScrollToNode(field)
+        compose.onNode(field).performTextInput(COMMONS_PAGE)
+        content.performScrollToNode(hasText(label(R.string.analyze)))
+        compose.onNodeWithText(label(R.string.analyze)).performClick()
+        awaitPlayback(link, COMMONS_TITLE)
+        assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
+    }
+
     @Test fun browsesAFeedResumesTheQueueAndPlaysTheNextEpisode() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
