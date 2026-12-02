@@ -177,10 +177,10 @@ class CatalogJourneyTest {
     @Test fun discoversRssFromASavedWebsiteAndPlaysItsEnclosure() =
         playVideoFromDeclaredFeed("rss-demo", "Video RSS di collaudo")
 
-    @Test fun discoversAtomFromASavedWebsiteAndPlaysItsPaginatedEnclosure() =
-        playVideoFromDeclaredFeed("atom-demo", "Video Atom di collaudo")
+    @Test fun discoversAtomFromASavedWebsiteAndPlaysItsSecondEnclosure() =
+        playVideoFromDeclaredFeed("atom-demo", "Video Atom di collaudo · Clip completa", "Video Atom di collaudo · Anteprima")
 
-    private fun playVideoFromDeclaredFeed(path: String, title: String) {
+    private fun playVideoFromDeclaredFeed(path: String, title: String, otherClip: String? = null) {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val source = "https://publisher.example/$path"
@@ -189,7 +189,8 @@ class CatalogJourneyTest {
         val feed = runBlocking {
             withTimeout(MILESTONE_TIMEOUT_MS) { RssCatalogProvider(client).browse(source.toHttpUrl()) }
         }
-        assertEquals(listOf(title, "Episodio sul sito"), feed.map { it.title })
+        val expectedTitles = listOfNotNull(otherClip, title, "Episodio sul sito")
+        assertEquals(expectedTitles, feed.map { it.title })
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
         val providers = publicSearchProviders(client)
@@ -202,7 +203,7 @@ class CatalogJourneyTest {
             search.homeCatalog.value.run { sourceReports.isNotEmpty() && !loading }
         }
         val catalog = search.homeCatalog.value
-        assertEquals(catalog.sourceReports.toString(), 2, catalog.results.size)
+        assertEquals(catalog.sourceReports.toString(), expectedTitles, catalog.results.map { it.title })
         assertTrue(catalog.results.any { it.webPage })
         assertTrue(catalog.results.any { it.directVideo })
         assertTrue(search.canBrowse(library.sources.value.single()))
@@ -211,14 +212,20 @@ class CatalogJourneyTest {
         val shelf = hasTestTag("home-source-shelf:$source")
         content.performScrollToNode(shelf)
         compose.onNode(hasAnyAncestor(shelf) and hasText(label(R.string.home_see_all))).assertIsDisplayed()
-        val page = hasTestTag("home-poster:https://publisher.example/episodes/42")
-        content.performScrollToNode(page)
-        compose.onNode(page).performClick()
-        compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.web_session_watch_in_app))).assertIsDisplayed()
-        compose.onNodeWithText(label(R.string.search_catalog_close)).performClick()
-        content.performScrollToNode(hasTestTag("home_hero"))
-        compose.onNode(hasAnyAncestor(hasTestTag("home_hero")) and hasText(label(R.string.search_catalog_play)))
-            .performClick()
+        if (otherClip != null) {
+            val clip = hasTestTag("home-poster:https://publisher.example/fixture.mp4")
+            compose.onNode(clip).performClick()
+            compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
+        } else {
+            val page = hasTestTag("home-poster:https://publisher.example/episodes/42")
+            content.performScrollToNode(page)
+            compose.onNode(page).performClick()
+            compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.web_session_watch_in_app))).assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.search_catalog_close)).performClick()
+            content.performScrollToNode(hasTestTag("home_hero"))
+            compose.onNode(hasAnyAncestor(hasTestTag("home_hero")) and hasText(label(R.string.search_catalog_play)))
+                .performClick()
+        }
         awaitPlayback(link, title)
         assertEquals("https://publisher.example/fixture.mp4", link.state.value.libraryUrl)
     }
@@ -893,7 +900,10 @@ class CatalogJourneyTest {
                         .toResponseBody("text/html".toMediaType())
                     "/episodes.atom" -> {
                         val entries = if (url.queryParameter("page") == "2") """
-                            <entry><title>Video Atom di collaudo</title><link rel="enclosure" type="video/mp4" href="/fixture.mp4"/></entry>"""
+                            <entry><title>Video Atom di collaudo</title>
+                                <link rel="enclosure" type="video/webm" href="/prima.webm" title="Anteprima"/>
+                                <link rel="enclosure" type="video/mp4" href="/fixture.mp4" title="Clip completa"/>
+                            </entry>"""
                         else """
                             <link rel="next" href="?page=2"/>
                             <entry><title>Episodio sul sito</title><link href="/episodes/42"/></entry>"""

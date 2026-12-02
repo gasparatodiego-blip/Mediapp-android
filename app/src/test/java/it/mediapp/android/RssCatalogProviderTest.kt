@@ -113,6 +113,45 @@ class RssCatalogProviderTest {
         assertEquals(listOf("/fixture.mp4", "/episodes/42"), report.results.map { it.pageUrl.encodedPath })
     }
 
+    @Test fun exposesDistinctVideoEnclosuresFromTheSameAtomEntry() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = fixture(requests) {
+            """<feed xmlns="http://www.w3.org/2005/Atom">
+                <entry><title>Due clip</title><link href="/articolo"/>
+                    <link rel="enclosure" type="video/mp4" href="/prima.mp4" title="Introduzione"/>
+                    <link rel="enclosure" type="video/mp4" href="/prima.mp4"/>
+                    <link rel="enclosure" type="audio/mp4" href="/audio.m4a"/>
+                    <link rel="enclosure" type="video/webm" href="/seconda.webm"/>
+                    <link rel="enclosure" type="video/mp4" href="http://publisher.example/plain.mp4"/>
+                </entry>
+                </feed>""" to "application/atom+xml"
+        }
+        val coordinator = SearchCoordinator(publicSearchProviders(client))
+
+        val report = coordinator.browse(source)
+
+        assertEquals(listOf("/prima.mp4", "/seconda.webm"), report.results.map { it.pageUrl.encodedPath })
+        assertEquals(listOf("Due clip · Introduzione", "Due clip · seconda.webm"), report.results.map(SearchResult::title))
+        assertTrue(report.results.all(SearchResult::directVideo))
+        assertEquals(report.results, coordinator.search("Due clip", listOf(source)).results)
+    }
+
+    @Test fun distinguishesIdenticalFileNamesEvenWithALongAtomEntryTitle() = runBlocking {
+        val client = fixture(mutableListOf()) {
+            """<feed xmlns="http://www.w3.org/2005/Atom">
+                <entry><title>${"Titolo esteso ".repeat(12)}</title>
+                    <link rel="enclosure" type="video/mp4" href="/preview/clip.mp4"/>
+                    <link rel="enclosure" type="video/mp4" href="/full/clip.mp4"/>
+                </entry>
+                </feed>""" to "application/atom+xml"
+        }
+
+        val titles = SearchCoordinator(publicSearchProviders(client)).browse(source).results.map(SearchResult::title)
+
+        assertTrue(titles[0].endsWith("clip.mp4 (1)"))
+        assertTrue(titles[1].endsWith("clip.mp4 (2)"))
+    }
+
     @Test fun exposesAtomEnclosuresBeyondTheCatalogLimitOnAnotherPage() = runBlocking {
         val feed = SavedSource("https://publisher.example/catalog/videos.atom")
         val requests = mutableListOf<String>()
