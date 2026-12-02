@@ -376,7 +376,12 @@ private fun LinkScreen(
                             onClick = { model.selectCandidate(candidate) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(stringResource(R.string.source_option, index + 1, candidate.host))
+                            val label = when (val quality = state.qualities[candidate]) {
+                                VideoQuality.Original -> stringResource(R.string.source_quality_original)
+                                is VideoQuality.Resolution -> stringResource(R.string.source_quality_light, quality.height)
+                                null -> stringResource(R.string.source_option, index + 1, candidate.host)
+                            }
+                            Text(label)
                         }
                     }
                 }

@@ -27,6 +27,7 @@ internal class LinkState(
     val webSourcePage: HttpUrl? = null,
     val initialWebPage: HttpUrl? = null,
     private val legacyLibraryUrl: String? = null,
+    val qualities: Map<HttpUrl, VideoQuality> = emptyMap(),
 ) {
     val libraryUrl: String
         get() = legacyLibraryUrl ?: webSourcePage?.toString() ?: input
@@ -133,6 +134,7 @@ internal class LinkViewModel(
         mutableState.value = LinkState(
             state.input, candidates = state.candidates, title = state.title,
             webSourcePage = state.webSourcePage,
+            qualities = state.qualities,
         )
     }
 
@@ -145,6 +147,7 @@ internal class LinkViewModel(
     private fun verifyCandidate(url: HttpUrl, state: LinkState) {
         mutableState.value = LinkState(
             state.input, analyzing = true, title = state.title, webSourcePage = state.webSourcePage,
+            qualities = state.qualities,
         )
         analysis = viewModelScope.launch {
             mutableState.value = resolveCandidate(url, state)
@@ -168,6 +171,7 @@ internal class LinkViewModel(
             webSourcePage = state.webSourcePage,
             legacyLibraryUrl = legacyLibraryUrl,
             retryUrl = state.retryUrl?.takeIf { it == url && result.error == LinkError.Network },
+            qualities = state.qualities,
         )
     }
 
@@ -278,13 +282,14 @@ internal class LinkViewModel(
                 candidates = state.candidates,
                 title = state.title,
                 retryUrl = state.playbackSource.takeIf { retryAvailable },
+                qualities = state.qualities,
             )
         }
     }
 
     private fun MediaResolution.toState(input: String, sourceUrl: HttpUrl, title: String? = null): LinkState = when (this) {
         is MediaResolution.Video -> LinkState(input, video = this, playbackSource = sourceUrl, title = title)
-        is MediaResolution.Candidates -> LinkState(input, candidates = urls, title = this.title)
+        is MediaResolution.Candidates -> LinkState(input, candidates = urls, title = this.title, qualities = qualities)
         is MediaResolution.Page -> LinkState(
             input,
             error = LinkError.Unsupported.takeUnless { hasEmbeddedContent },

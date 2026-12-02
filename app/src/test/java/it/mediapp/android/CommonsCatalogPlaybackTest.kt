@@ -48,6 +48,47 @@ class CommonsCatalogPlaybackTest {
         }
     }
 
+    @Test fun offersTheLightestMatchingTranscodeAndKeepsTheOriginal() = runBlocking {
+        val matching = transcode("240p")
+        val item = withDerivatives(listOf(
+            derivative("144p", "https://elsewhere.example/video.webm"),
+            derivative("144p", transcode("144p").replace("/Farfalla.webm/", "/Altro.webm/")),
+            derivative("480p", transcode("480p")),
+            derivative("240p", matching),
+        ).joinToString())
+        val requests = mutableListOf<String>()
+        val catalog = CatalogMediaResolver(publicSearchProviders(fixtureClient(requests, item)))
+
+        val result = catalog.resolve(PAGE.toHttpUrl()) as MediaResolution.Candidates
+
+        assertEquals(listOf(matching.toHttpUrl(), FILE.toHttpUrl()), result.urls)
+        assertEquals(VideoQuality.Resolution(240), result.qualities[matching.toHttpUrl()])
+        assertEquals(VideoQuality.Original, result.qualities[FILE.toHttpUrl()])
+        assertEquals(listOf("/w/api.php"), requests)
+    }
+
+    @Test fun keepsSingleOriginalWhenThereIsNoMatchingTranscode() = runBlocking {
+        val item = withDerivatives(derivative("480p", FILE))
+        val catalog = CatalogMediaResolver(publicSearchProviders(fixtureClient(mutableListOf(), item)))
+
+        val result = catalog.resolve(PAGE.toHttpUrl()) as MediaResolution.Candidates
+
+        assertEquals(listOf(FILE.toHttpUrl()), result.urls)
+        assertTrue(result.qualities.isEmpty())
+    }
+
+    private fun transcode(quality: String) =
+        "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/ab/Farfalla.webm/Farfalla.webm.$quality.vp9.webm"
+
+    private fun derivative(quality: String, url: String) =
+        """{"src":"$url","type":"video/webm","transcodekey":"$quality.vp9.webm",
+           "width":136,"height":${quality.removeSuffix("p")}}"""
+
+    private fun withDerivatives(derivatives: String) = payload().replace(
+        "\"imageinfo\":",
+        "\"videoinfo\":[{\"derivatives\":[$derivatives]}],\"imageinfo\":",
+    )
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun reopensASavedCommonsPageThroughItsCatalogAndRestoresPosition() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
