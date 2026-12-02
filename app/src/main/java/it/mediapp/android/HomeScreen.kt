@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,7 +125,9 @@ internal fun HomeScreen(
     }
     BackHandler(enabled = tab != HomeTab.Start) { changeTab(HomeTab.Start) }
     val resultsByUrl = remember(scanResults) { scanResults.associateBy { it.source.url } }
-    val hasEnabledSources = sources.any(SavedSource::enabled)
+    val enabledSources = remember(sources) { sources.filter(SavedSource::enabled) }
+    val hasEnabledSources = enabledSources.isNotEmpty()
+    var lastHomeSources by remember { mutableStateOf(enabledSources) }
     val canSubmitFromHome = hasEnabledSources && remoteQuery.trim().length in 1..MAX_SEARCH_QUERY_LENGTH
     val content = remember(library) { mediaHubContent(library) }
     val pasteLink = {
@@ -180,6 +183,12 @@ internal fun HomeScreen(
                     else entries
                 }
                 val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                LaunchedEffect(tab, enabledSources) {
+                    if (tab == HomeTab.Start && lastHomeSources != enabledSources) {
+                        lastHomeSources = enabledSources
+                        listState.scrollToItem(0)
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth().testTag("mediapp_screen_content"),
@@ -231,6 +240,34 @@ internal fun HomeScreen(
                                     keyboardActions = KeyboardActions(onSearch = { searchFromHome() }),
                                 )
                             }
+                            if (hasEnabledSources) item(key = "home-saved-sources") {
+                                Column(
+                                    modifier = Modifier.testTag("home_saved_sources"),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.weight(1f)) { SectionTitle(R.string.hub_configured) }
+                                        TextButton(onClick = { changeTab(HomeTab.Sources) }) {
+                                            Text(stringResource(R.string.home_all_sources))
+                                        }
+                                    }
+                                    enabledSources.takeLast(3).asReversed().forEach { source ->
+                                        OutlinedButton(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                if (canBrowseCatalog(source)) {
+                                                    onBrowseCatalog(source)
+                                                    changeTab(HomeTab.Search)
+                                                } else {
+                                                    onOpenLink(source.url)
+                                                }
+                                            },
+                                        ) {
+                                            Text(displayHost(source.url), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
                             item {
                                 FeaturedMediaCard(content.featured, onOpenSavedLink, { changeTab(HomeTab.Search) },
                                     pasteLink, { changeTab(HomeTab.Sources) })
@@ -250,16 +287,6 @@ internal fun HomeScreen(
                             item {
                                 HomeShelf(R.string.hub_recent, R.string.home_no_history, content.recent.take(4),
                                     { changeTab(HomeTab.History) }, onOpenSavedLink, onToggleFavorite, onToggleSaved)
-                            }
-                            item {
-                                SectionTitle(R.string.hub_explore)
-                                if (sources.isEmpty()) HomeEmpty(R.string.home_no_sources)
-                                sources.filter(SavedSource::enabled).take(3).forEach { source ->
-                                    TextButton(onClick = { onOpenLink(source.url) }) { Text(displayHost(source.url)) }
-                                }
-                                TextButton(onClick = { changeTab(HomeTab.Sources) }) {
-                                    Text(stringResource(R.string.home_sources_title))
-                                }
                             }
                             item {
                                 SectionTitle(R.string.hub_quick)
