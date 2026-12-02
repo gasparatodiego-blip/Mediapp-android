@@ -169,3 +169,7 @@ Le immagini nelle schermate di riferimento Veezie illustrano la navigazione oriz
 ### Aggiunta delle sorgenti
 
 Il modulo Sorgenti usa un solo pulsante **Aggiungi**. Il controllo riusa il client HTTPS e legge un massimo di 64 KB di testo dalla stessa origine. Una lista riconosciuta viene importata in blocco. Pagine web, feed, video, playlist M3U e sorgenti generiche momentaneamente irraggiungibili si possono salvare con il loro indirizzo. I link Pastebin raw mostrano un errore se il testo della lista manca o non contiene URL validi. [Pulsanti Compose](https://developer.android.com/develop/ui/compose/components/button)
+
+### Identificazione del client per i media Commons
+
+Il CDN Wikimedia può rifiutare gli User-Agent generici. Mediapp si identifica con il proprio nome e il link al progetto nelle richieste native a `upload.wikimedia.org`, sia durante la verifica del file sia durante la riproduzione. L’intestazione viene applicata alla singola destinazione, anche dopo un redirect. [Politica User-Agent della Wikimedia Foundation](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
