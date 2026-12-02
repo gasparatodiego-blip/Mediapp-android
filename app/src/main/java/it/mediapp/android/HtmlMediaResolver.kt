@@ -83,7 +83,7 @@ internal fun MediaType.isHtml(): Boolean =
 private const val MAX_HTML_BYTES = 512L * 1024
 internal const val MAX_CANDIDATES = 10
 private val SUPPORTED_MEDIA_TYPES = setOf(
-    "video/mp4", "application/mp4", "application/octet-stream", "binary/octet-stream",
+    "video/mp4", "video/webm", "application/mp4", "application/octet-stream", "binary/octet-stream",
     "application/vnd.apple.mpegurl", "application/mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl", "audio/x-mpegurl",
     "application/dash+xml",
 )
@@ -138,4 +138,4 @@ private fun isPlausibleMediaType(value: String): Boolean {
 }
 
 private fun HttpUrl.hasSupportedMediaExtension(): Boolean =
-    pathSegments.last().substringAfterLast('.', "").lowercase() in setOf("mp4", "m3u8", "mpd")
+    pathSegments.last().substringAfterLast('.', "").lowercase() in setOf("mp4", "webm", "m3u8", "mpd")
