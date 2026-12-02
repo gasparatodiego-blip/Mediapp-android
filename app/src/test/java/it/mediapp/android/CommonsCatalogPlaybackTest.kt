@@ -88,6 +88,45 @@ class CommonsCatalogPlaybackTest {
         assertNull(identifyFormat("not a container".toByteArray(), "video/webm"))
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun analyzesAPastedCommonsPageThroughImageinfo() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            for (restricted in listOf(false, true)) {
+                val requests = mutableListOf<String>()
+                val client = fixtureClient(requests, payload(restrictions = if (restricted) "restricted" else ""))
+                val direct = DirectMediaResolver(client)
+                val catalog = CatalogMediaResolver(publicSearchProviders(client))
+                var genericRequests = 0
+                val generic = object : MediaResolver {
+                    override suspend fun resolve(url: okhttp3.HttpUrl): MediaResolution {
+                        genericRequests++
+                        return MediaResolution.Unsupported
+                    }
+                }
+                val model = LinkViewModel(generic, direct, catalogResolver = catalog)
+
+                model.edit(PAGE)
+                model.analyze()
+                val state = withTimeout(5_000) { model.state.first { !it.analyzing } }
+
+                assertEquals(PAGE, state.libraryUrl)
+                assertNull(state.webFallbackPage)
+                assertEquals(0, genericRequests)
+                if (restricted) {
+                    assertEquals(LinkError.AccessDenied, state.error)
+                    assertNull(state.video)
+                    assertEquals(listOf("/w/api.php"), requests)
+                } else {
+                    assertEquals(MediaFormat.WEBM, state.video?.format)
+                    assertEquals(listOf("/w/api.php", "/wikipedia/commons/a/ab/Farfalla.webm"), requests)
+                }
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun fixtureClient(requests: MutableList<String>, item: String = payload()): OkHttpClient =
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()

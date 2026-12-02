@@ -131,7 +131,7 @@ private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogP
 
     override fun supportsItem(page: HttpUrl): Boolean = itemTitle(page) != null
 
-    override fun canReopenItem(page: HttpUrl): Boolean =
+    override fun supportsLinkedItem(page: HttpUrl): Boolean =
         itemTitle(page)?.substringAfterLast('.', "")?.lowercase() in commonsNativeVideoExtensions
 
     override suspend fun mediaForItem(page: HttpUrl): MediaResolution {
@@ -210,7 +210,7 @@ private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogP
         if (itemTitle(pageUrl) == null) return null
         val rawTitle = page.stringValue("title")?.removePrefix("File:")
         val title = sanitizeWebPageTitle(rawTitle) ?: return null
-        return SearchResult(title, pageUrl, catalogPlayback = mime in commonsNativeVideoTypes && canReopenItem(pageUrl))
+        return SearchResult(title, pageUrl, catalogPlayback = mime in commonsNativeVideoTypes && supportsLinkedItem(pageUrl))
     }
 
     private fun itemTitle(page: HttpUrl): String? =
