@@ -193,3 +193,7 @@ La pagina della sorgente, i trailer e i riferimenti TMDB e JustWatch usano l’a
 ### Apertura diretta degli episodi web
 
 La voce RSS che fornisce la pagina dell’episodio usa **Guarda nell’app**. La destinazione viene aperta nella WebView dopo la verifica HTTPS e DNS, con una schermata di caricamento e gestione degli errori. Chiudi pagina torna alla sezione da cui si è partiti. La selezione di un flusso video compatibile dalla WebView mantiene il passaggio a Media3. La riproduzione nella pagina resta soggetta alle condizioni e alle funzioni del player del sito. [WebView in Compose](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/wrap-webview-in-compose)
+
+### Navigazione della Home
+
+La [guida pubblica di Veezie](https://veezie.st/come-usare-veeziest/) descrive la ripresa della visione, una videoteca per i canali compatibili e la consultazione delle pagine web nel browser interno. Nelle schermate condivise dall’utente la ripresa precede le file di locandine per canale. Mediapp usa questi comportamenti come riferimento funzionale e realizza la propria Home con [liste Compose](https://developer.android.com/develop/ui/compose/lists): ripresa, cataloghi delle sorgenti attive e schede. Le immagini continuano a provenire dai cataloghi selezionati dall’utente. Top 10, trend globali e recensioni della community richiedono dati dedicati e non sono simulati.
