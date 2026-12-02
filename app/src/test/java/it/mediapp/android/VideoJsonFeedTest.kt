@@ -36,17 +36,133 @@ class VideoJsonFeedTest {
         assertTrue(report.results.isEmpty())
     }
 
-    private fun coordinator(content: String): SearchCoordinator {
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
+    @Test fun mergesAndSearchesEpisodesFromFollowingPages() = runBlocking {
+        val source = SavedSource(FIRST_PAGE)
+        val coordinator = coordinator(
+            mapOf(
+                FIRST_PAGE to FEED.replace("\"items\":[", "\"next_url\":\"video-2.json\",\"items\":["),
+                SECOND_PAGE to page(items = """
+                    {"id":"9","title":"Finale","attachments":[{"url":"https://media.example/final.mp4","mime_type":"video/mp4"}],
+                     "_mediapp":{"series":{"title":"Serie di prova","url":"https://publisher.example/serie","season":3,"episode":1}}}
+                """),
+            ),
+        )
+
+        val results = coordinator.browse(source).results
+        val series = results.first()
+        assertEquals(listOf(1 to 2, 2 to 1, 3 to 1), series.episodes.map { it.season to it.number })
+        assertEquals(listOf(series), coordinator.search("Finale", listOf(source)).results)
+    }
+
+    @Test fun stopsAtACycleOrAnExternalContinuation() = runBlocking {
+        for (continuation in listOf(FIRST_PAGE, "https://other.example/feed.json")) {
+            val requests = mutableListOf<String>()
+            val coordinator = coordinator(
+                mapOf(FIRST_PAGE to page(SECOND_PAGE), SECOND_PAGE to page(continuation)),
+                requests,
+            )
+
+            val report = coordinator.browse(SavedSource(FIRST_PAGE))
+
+            assertEquals(SearchSourceStatus.Empty, report.sources.single().status)
+            assertEquals(listOf(FIRST_PAGE, SECOND_PAGE), requests)
+        }
+    }
+
+    @Test fun boundsTheNumberOfRequestsToOneFeed() = runBlocking {
+        val thirdPage = "https://publisher.example/video-3.json"
+        val requests = mutableListOf<String>()
+        val coordinator = coordinator(
+            mapOf(
+                FIRST_PAGE to page(SECOND_PAGE),
+                SECOND_PAGE to page(thirdPage),
+                thirdPage to page("https://publisher.example/video-4.json"),
+            ),
+            requests,
+        )
+
+        val report = coordinator.browse(SavedSource(FIRST_PAGE))
+
+        assertEquals(SearchSourceStatus.Empty, report.sources.single().status)
+        assertEquals(listOf(FIRST_PAGE, SECOND_PAGE, thirdPage), requests)
+    }
+
+    @Test fun resolvesRelativeContinuationAgainstTheRedirectedPage() = runBlocking {
+        val redirected = "https://publisher.example/catalog/current.json"
+        val next = "https://publisher.example/catalog/older.json"
+        val requests = mutableListOf<String>()
+        val coordinator = coordinator(
+            pages = mapOf(redirected to page("older.json"), next to FEED),
+            requests = requests,
+            redirects = mapOf(FIRST_PAGE to redirected),
+        )
+
+        val report = coordinator.browse(SavedSource(FIRST_PAGE))
+
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(listOf(FIRST_PAGE, redirected, next), requests)
+    }
+
+    @Test fun keepsEarlierItemsWithoutFollowingAnExternalRedirect() = runBlocking {
+        val requests = mutableListOf<String>()
+        val coordinator = coordinator(
+            pages = mapOf(FIRST_PAGE to FEED.replace("\"items\":[", "\"next_url\":\"$SECOND_PAGE\",\"items\":[")),
+            requests = requests,
+            redirects = mapOf(SECOND_PAGE to "https://other.example/feed.json"),
+        )
+
+        val report = coordinator.browse(SavedSource(FIRST_PAGE))
+
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(listOf("Serie di prova", "Film"), report.results.map(SearchResult::title))
+        assertEquals(listOf(FIRST_PAGE, SECOND_PAGE), requests)
+    }
+
+    @Test fun stopsWhenTheCombinedItemBudgetIsExhausted() = runBlocking {
+        val requests = mutableListOf<String>()
+        val coordinator = coordinator(
+            mapOf(FIRST_PAGE to page(SECOND_PAGE, List(120) { "null" }.joinToString())),
+            requests,
+        )
+
+        val report = coordinator.browse(SavedSource(FIRST_PAGE))
+
+        assertEquals(SearchSourceStatus.Empty, report.sources.single().status)
+        assertEquals(listOf(FIRST_PAGE), requests)
+    }
+
+    private fun page(next: String? = null, items: String = ""): String {
+        val nextField = next?.let { ""","next_url":"$it"""" }.orEmpty()
+        return """{"version":"https://jsonfeed.org/version/1.1","items":[$items]$nextField}"""
+    }
+
+    private fun coordinator(content: String): SearchCoordinator = coordinator(mapOf(FIRST_PAGE to content))
+
+    private fun coordinator(
+        pages: Map<String, String>,
+        requests: MutableList<String>? = null,
+        redirects: Map<String, String> = emptyMap(),
+    ): SearchCoordinator {
+        val client = OkHttpClient.Builder().followRedirects(false).addInterceptor(MediaRedirects()).addInterceptor { chain ->
             val request = chain.request()
-            check(request.url.toString() == "https://publisher.example/video.json")
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
-                .body(content.toResponseBody("application/feed+json".toMediaType())).build()
+            val url = request.url.toString()
+            requests?.add(url)
+            val content = pages[url]
+            val redirect = redirects[url]
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Fixture").apply {
+                when {
+                    redirect != null -> code(302).header("Location", redirect)
+                    content != null -> code(200)
+                    else -> code(404)
+                }
+            }.body(content.orEmpty().toResponseBody("application/feed+json".toMediaType())).build()
         }.build()
         return SearchCoordinator(publicSearchProviders(client))
     }
 
     private companion object {
+        const val FIRST_PAGE = "https://publisher.example/video.json"
+        const val SECOND_PAGE = "https://publisher.example/video-2.json"
         const val FEED = """
           {"version":"https://jsonfeed.org/version/1.1","title":"Video di prova","items":[
             {"id":"3","title":"Seconda stagione","attachments":[{"url":"https://media.example/second.mp4","mime_type":"video/mp4"}],
