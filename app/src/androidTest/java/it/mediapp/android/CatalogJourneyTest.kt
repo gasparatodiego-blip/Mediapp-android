@@ -177,7 +177,7 @@ class CatalogJourneyTest {
     @Test fun discoversRssFromASavedWebsiteAndPlaysItsEnclosure() =
         playVideoFromDeclaredFeed("rss-demo", "Video RSS di collaudo")
 
-    @Test fun discoversAtomFromASavedWebsiteAndPlaysItsEnclosure() =
+    @Test fun discoversAtomFromASavedWebsiteAndPlaysItsPaginatedEnclosure() =
         playVideoFromDeclaredFeed("atom-demo", "Video Atom di collaudo")
 
     private fun playVideoFromDeclaredFeed(path: String, title: String) {
@@ -890,10 +890,14 @@ class CatalogJourneyTest {
                         .toResponseBody("text/html".toMediaType())
                     "/atom-demo" -> """<html><head><link rel="alternate" type="application/atom+xml" href="/episodes.atom"></head></html>"""
                         .toResponseBody("text/html".toMediaType())
-                    "/episodes.atom" -> """<feed xmlns="http://www.w3.org/2005/Atom">
-                        <entry><title>Video Atom di collaudo</title><link rel="enclosure" type="video/mp4" href="/fixture.mp4"/></entry>
-                        <entry><title>Episodio sul sito</title><link href="/episodes/42"/></entry>
-                        </feed>""".toResponseBody("application/atom+xml".toMediaType())
+                    "/episodes.atom" -> {
+                        val entries = if (url.queryParameter("page") == "2") """
+                            <entry><title>Video Atom di collaudo</title><link rel="enclosure" type="video/mp4" href="/fixture.mp4"/></entry>
+                            <entry><title>Episodio sul sito</title><link href="/episodes/42"/></entry>"""
+                        else """<link rel="next" href="?page=2"/>"""
+                        """<feed xmlns="http://www.w3.org/2005/Atom">$entries</feed>"""
+                            .toResponseBody("application/atom+xml".toMediaType())
+                    }
                     "/rss-demo" -> """<html><head><link rel="alternate" type="application/rss+xml" href="/episodes.rss"></head></html>"""
                         .toResponseBody("text/html".toMediaType())
                     "/episodes.rss" -> """<rss version="2.0"><channel>
