@@ -23,6 +23,43 @@ class LinkViewModelTest {
     @Before fun setup() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun cleanup() = Dispatchers.resetMain()
 
+    @Test fun changingQualityPreservesPositionOnlyForVerifiedVariantsOfTheSameItem() {
+        val page = "https://commons.wikimedia.org/wiki/File:Test.webm"
+        val original = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.webm".toHttpUrl()
+        val light = "https://upload.wikimedia.org/wikipedia/commons/transcoded/a/ab/Test.webm/Test.webm.240p.vp9.webm".toHttpUrl()
+        for (related in listOf(true, false)) {
+            val qualities = if (related) {
+                mapOf(original to VideoQuality.Original, light to VideoQuality.Resolution(240))
+            } else {
+                emptyMap()
+            }
+            val storage = mutableMapOf<String, String>()
+            val catalog = resolving { MediaResolution.Candidates(listOf(original, light), "Test", qualities) }
+            val direct = resolving { MediaResolution.Video(it, MediaFormat.WEBM) }
+            fun newModel() = LinkViewModel(catalog, direct, MediappLibrary(storage::get) { key, value ->
+                storage[key] = value
+            })
+            val model = newModel()
+            model.openLink(page)
+            model.selectCandidate(original)
+            val first = model.state.value
+            model.playbackStarted(first)
+            model.savePosition(first, 12_000L, 28_000L)
+            model.chooseAnotherSource()
+            model.selectCandidate(light)
+            val switched = model.state.value
+            assertEquals(if (related) 12_000L else 0L, model.resumePosition(switched))
+            model.playbackStarted(switched)
+
+            if (related) {
+                val reopened = newModel()
+                reopened.openLink(page)
+                assertEquals(light, reopened.state.value.playbackSource)
+                assertEquals(12_000L, reopened.resumePosition(reopened.state.value))
+            }
+        }
+    }
+
     @Test fun invalidUrlNeverReachesResolver() {
         val model = LinkViewModel(object : MediaResolver {
             override suspend fun resolve(url: HttpUrl): MediaResolution = error("Unexpected resolution")

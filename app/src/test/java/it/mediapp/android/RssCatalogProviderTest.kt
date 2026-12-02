@@ -26,6 +26,8 @@ class RssCatalogProviderTest {
                     <enclosure type="image/jpeg" url="https://images.example/copertina.jpg"/></item>
                 <item><title>Puntata 2</title><link>/puntate/2</link>
                     <enclosure type="video/mp4" url="/video.mp4"/></item>
+                <item><title>Puntata 3</title><link>/puntate/3</link>
+                    <enclosure type="video/webm; codecs=vp8" url="/video.webm"/></item>
                 <item><title>Fuori sito</title><link>https://elsewhere.example/episode</link></item>
                 </channel></rss>""" to "application/rss+xml"
         }
@@ -34,8 +36,8 @@ class RssCatalogProviderTest {
 
         assertEquals(listOf("https://publisher.example/", "https://publisher.example/episodes"), requests)
         assertEquals(SearchSourceStatus.Found, report.sources.single().status)
-        assertEquals(listOf("Puntata 1", "Puntata 2"), report.results.map(SearchResult::title))
-        val (page, video) = report.results
+        assertEquals(listOf("Puntata 1", "Puntata 2", "Puntata 3"), report.results.map(SearchResult::title))
+        val (page, video, webm) = report.results
         assertTrue(page.webPage)
         assertFalse(page.directVideo)
         assertEquals("https://images.example/copertina.jpg", page.posterUrl.toString())
@@ -43,6 +45,8 @@ class RssCatalogProviderTest {
         assertFalse(video.webPage)
         assertTrue(video.directVideo)
         assertEquals("https://publisher.example/video.mp4", video.pageUrl.toString())
+        assertTrue(webm.directVideo)
+        assertEquals("https://publisher.example/video.webm", webm.pageUrl.toString())
         assertEquals(listOf(video), coordinator.search("puntata 2", listOf(source)).results)
     }
 

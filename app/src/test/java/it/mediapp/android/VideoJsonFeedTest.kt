@@ -36,13 +36,13 @@ class VideoJsonFeedTest {
         assertTrue(report.results.isEmpty())
     }
 
-    @Test fun mergesAndSearchesEpisodesFromFollowingPages() = runBlocking {
+    @Test fun mergesAndSearchesWebmEpisodesFromFollowingPages() = runBlocking {
         val source = SavedSource(FIRST_PAGE)
         val coordinator = coordinator(
             mapOf(
                 FIRST_PAGE to FEED.replace("\"items\":[", "\"next_url\":\"video-2.json\",\"items\":["),
                 SECOND_PAGE to page(items = """
-                    {"id":"9","title":"Finale","attachments":[{"url":"https://media.example/final.mp4","mime_type":"video/mp4"}],
+                    {"id":"9","title":"Finale","attachments":[{"url":"https://media.example/final.webm","mime_type":"video/webm; codecs=vp9"}],
                      "_mediapp":{"series":{"title":"Serie di prova","url":"https://publisher.example/serie","season":3,"episode":1}}}
                 """),
             ),
@@ -51,6 +51,7 @@ class VideoJsonFeedTest {
         val results = coordinator.browse(source).results
         val series = results.first()
         assertEquals(listOf(1 to 2, 2 to 1, 3 to 1), series.episodes.map { it.season to it.number })
+        assertEquals("https://media.example/final.webm".toHttpUrl(), series.episodes.last().videoUrl)
         assertEquals(listOf(series), coordinator.search("Finale", listOf(source)).results)
     }
 

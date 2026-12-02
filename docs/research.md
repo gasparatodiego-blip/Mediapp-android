@@ -156,7 +156,7 @@ Per una prova ripetibile, `VideoJsonFeedTest` documenta un feed con più stagion
 
 Per una pagina File di Commons con estensione MP4 o WebM, Analizza link, Play dalla ricerca e la riapertura da Libreria usano l'API pubblica Imageinfo per confermare titolo, namespace File, licenza libera dichiarata e assenza di restrizioni. Mediapp accetta il file solo dall'origine di destinazione `upload.wikimedia.org` nel percorso Commons, quindi verifica la risposta HTTPS con il probe nativo. La scheda offre un collegamento alla pagina originale con crediti e licenza. I link diretti WebM richiedono MIME `video/webm` e intestazione EBML e sono aperti con la sorgente progressiva Media3. La decodifica dipende dalle tracce nel contenitore e dal dispositivo. [MediaWiki Imageinfo](https://www.mediawiki.org/wiki/API:Imageinfo) · [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
 
-Se il modulo pubblico `videoinfo` elenca un transcode WebM VP8 o VP9 fino a 480p riconducibile allo stesso file sul CDN Wikimedia, Mediapp mostra la variante a risoluzione minore accanto all'originale. In assenza di una variante accettabile apre l'originale come prima. Per la ripresa resta associata la sorgente già verificata al segnalibro. [MediaWiki VideoInfo](https://commons.wikimedia.org/w/api.php?action=help&modules=query%2Bvideoinfo)
+Se il modulo pubblico `videoinfo` elenca un transcode WebM VP8 o VP9 fino a 480p riconducibile allo stesso file sul CDN Wikimedia, Mediapp mostra la variante a risoluzione minore accanto all'originale. In assenza di una variante accettabile apre l'originale come prima. Il passaggio tra varianti dello stesso file conserva l'ultima posizione salvata. Quando la nuova sorgente inizia a riprodurre, il segnalibro viene associato alla sua impronta. Sorgenti generiche prive di questa relazione usano i rispettivi segnalibri. [MediaWiki VideoInfo](https://commons.wikimedia.org/w/api.php?action=help&modules=query%2Bvideoinfo)
 
 ## Importazione di liste di fonti
 
@@ -199,3 +199,11 @@ La voce RSS che fornisce la pagina dell’episodio usa **Guarda nell’app**. La
 La [guida pubblica di Veezie](https://veezie.st/come-usare-veeziest/) descrive la ripresa della visione, una videoteca per i canali compatibili e la consultazione delle pagine web nel browser interno. Nelle schermate condivise dall’utente la ripresa precede le file di locandine per canale. Mediapp usa questi comportamenti come riferimento funzionale e realizza la propria Home con [liste Compose](https://developer.android.com/develop/ui/compose/lists): ripresa, cataloghi delle sorgenti attive e schede. Le immagini continuano a provenire dai cataloghi selezionati dall’utente. Top 10, trend globali e recensioni della community richiedono dati dedicati e non sono simulati.
 
 Un sito può dichiarare un feed RSS HTTPS su un dominio diverso. Mediapp segnala il dominio e consente di inserire il link nel campo Sorgenti. La conferma usa il normale flusso di aggiunta di una fonte e i controlli di origine rimangono in vigore per ogni URL salvato. Una dichiarazione RSS indica l’esistenza di un riferimento al catalogo e la riproducibilità dei video va verificata separatamente.
+
+### Identificazione del client per i media Commons
+
+Il CDN Wikimedia può rifiutare gli User-Agent generici. Mediapp si identifica con il proprio nome e il link al progetto nelle richieste native a `upload.wikimedia.org`, sia durante la verifica del file sia durante la riproduzione. L’intestazione viene applicata alla singola destinazione, anche dopo un redirect. [Politica User-Agent della Wikimedia Foundation](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+
+### Allegati WebM nei cataloghi
+
+Mediapp riconosce gli allegati `video/webm` dichiarati nei cataloghi JSON Feed e RSS. Il catalogo JSON Feed legge il tipo anche quando include parametri come `codecs`. Gli allegati devono ancora superare il rilevamento del formato HTTPS e i controlli di Media3. La coda della serie può includere episodi provenienti dalle pagine successive del feed. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
