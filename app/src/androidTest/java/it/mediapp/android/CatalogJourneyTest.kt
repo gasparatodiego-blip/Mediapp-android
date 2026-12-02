@@ -46,7 +46,7 @@ import org.junit.runner.RunWith
 class CatalogJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun addsAListAndASingleSourceWithTheSameButton() {
+    @Test fun addsAListAndASingleSourceThenPlaysFromTheImportedCatalog() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val client = fixtureClient()
@@ -91,6 +91,12 @@ class CatalogJourneyTest {
         content.performScrollToNode(homeSource)
         compose.onNode(homeSource).assertIsDisplayed().performClick()
         awaitCatalog(search, TITLE)
+        val card = hasTestTag("remote-search-result:$PAGE")
+        content.performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText(TITLE)).performClick()
+        compose.onNodeWithText(label(R.string.search_catalog_play)).performClick()
+        awaitPlayback(link, TITLE)
+        assertEquals(PAGE, link.state.value.libraryUrl)
     }
 
     @Test fun showsPublicCatalogArtworkAndPlaysFromHome() {
