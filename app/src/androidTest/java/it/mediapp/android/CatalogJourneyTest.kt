@@ -264,7 +264,7 @@ class CatalogJourneyTest {
         }
     }
 
-    @Test fun opensCatalogEpisodeDirectlyAndClosesToHome() {
+    @Test fun opensCatalogEpisodeBrowserAndClosesToHome() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val catalogUrl = "https://publisher.example/catalog".toHttpUrl()
@@ -303,15 +303,16 @@ class CatalogJourneyTest {
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(hasTestTag("home_hero"))
         val watch = compose.onNodeWithText(label(R.string.web_session_watch_in_app))
         watch.assertIsDisplayed().performClick()
-        val page = compose.onNodeWithText(title)
-        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { page.fetchSemanticsNode() }.isSuccess }
-        page.assertIsDisplayed()
+        val scan = compose.onNodeWithText(label(R.string.web_session_scan))
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { scan.fetchSemanticsNode() }.isSuccess }
+        compose.onNodeWithText(episode.host).assertIsDisplayed()
+        scan.assertIsDisplayed()
         assertEquals(url, link.state.value.input)
         compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
 
         compose.onNodeWithText(label(R.string.web_session_close)).performClick()
         watch.assertIsDisplayed()
-        page.assertDoesNotExist()
+        scan.assertDoesNotExist()
         compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
     }
 
