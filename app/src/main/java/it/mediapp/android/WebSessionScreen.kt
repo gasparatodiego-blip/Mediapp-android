@@ -98,6 +98,7 @@ internal fun WebSessionScreen(
     scanOnOpen: Boolean = false,
     savedPage: Bundle? = null,
     onSavePage: (Bundle) -> Unit = {},
+    onAnalyzeWithoutBrowser: ((HttpUrl) -> Unit)? = null,
     fixtureResponse: ((WebResourceRequest) -> WebResourceResponse?)? = null,
 ) {
     var session by remember(pageUrl) { mutableStateOf(WebSessionState(pageUrl)) }
@@ -210,6 +211,18 @@ internal fun WebSessionScreen(
                         }) {
                             Text(stringResource(R.string.web_session_reload))
                         }
+                    }
+                }
+            }
+            if (state.rendererGone && onAnalyzeWithoutBrowser != null) {
+                val page = MediaUrlPolicy.parse(state.currentPage.substringBefore('#'))
+                    ?.takeIf { MediaUrlPolicy.sameOrigin(pageUrl, it) }
+                if (page != null) {
+                    TextButton(
+                        onClick = { onAnalyzeWithoutBrowser(page) },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) {
+                        Text(stringResource(R.string.web_session_analyze_without_browser))
                     }
                 }
             }

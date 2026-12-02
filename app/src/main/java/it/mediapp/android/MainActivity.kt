@@ -313,6 +313,11 @@ private fun LinkScreen(
                     else state.error?.messageId?.takeIf { state.webFallbackPage == page },
                 savedPage = savedWebPage,
                 onSavePage = { savedWebPage = it },
+                onAnalyzeWithoutBrowser = { sourcePage ->
+                    browserPage = null
+                    onLeaveDirectPage()
+                    model.openLink(sourcePage.toString(), allowInitialBrowserFallback = false)
+                },
                 onCandidates = { candidates, title, sourcePage ->
                     if (candidates.isNotEmpty()) {
                         lastWebPage = sourcePage

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="web_session_analyze_without_browser">Analizza senza browser</string>
     <string name="web_session_close">Chiudi pagina</string>
     <string name="web_session_scan">Cerca video nella pagina</string>
     <string name="web_session_navigation_blocked">La pagina ha tentato di aprire un indirizzo fuori dal sito di partenza.</string>

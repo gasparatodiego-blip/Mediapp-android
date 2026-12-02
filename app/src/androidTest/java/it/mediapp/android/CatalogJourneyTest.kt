@@ -6,7 +6,9 @@ import android.graphics.Color
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceResponse
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -284,7 +286,7 @@ class CatalogJourneyTest {
         assertEquals(url, link.state.value.libraryUrl)
     }
 
-    @Test fun opensCatalogEpisodeBrowserAndClosesToHome() {
+    @Test fun opensCatalogEpisodeAndRecoversPlaybackAfterRendererExit() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val catalogUrl = "https://publisher.example/catalog".toHttpUrl()
@@ -334,6 +336,24 @@ class CatalogJourneyTest {
         watch.assertIsDisplayed()
         scan.assertDoesNotExist()
         compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
+
+        watch.performClick()
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { scan.fetchSemanticsNode() }.isSuccess }
+        val fallback = compose.onNodeWithText(label(R.string.web_session_analyze_without_browser))
+        fallback.assertDoesNotExist()
+        compose.runOnIdle {
+            val webView = requireNotNull(findWebView(window.decorView))
+            val exit = object : RenderProcessGoneDetail() {
+                override fun didCrash() = true
+                override fun rendererPriorityAtExit() = WebView.RENDERER_PRIORITY_BOUND
+            }
+            assertTrue(webView.webViewClient.onRenderProcessGone(webView, exit))
+        }
+        compose.onNodeWithText(label(R.string.web_session_reload)).assertIsDisplayed()
+        fallback.assertIsDisplayed().performClick()
+        awaitPlayback(link, "Video WebM autorizzato")
+        assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
+        assertEquals(url, link.state.value.libraryUrl)
     }
 
     @Test fun showsSavedCatalogArtworkAndPlaysFromHome() {
@@ -688,6 +708,16 @@ class CatalogJourneyTest {
         assertTrue(requireNotNull(library().entry(PAGE)).let { it.saved && it.favorite && it.watched })
     }
 
+    private fun findWebView(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findWebView(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
+    }
+
     private fun playerView(view: View): PlayerView? {
         if (view is PlayerView) return view
         if (view is ViewGroup) {
@@ -731,7 +761,7 @@ class CatalogJourneyTest {
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
-                    "/webm-demo.html" -> """<title>Video WebM autorizzato</title>
+                    "/webm-demo.html", "/episodes/42" -> """<title>Video WebM autorizzato</title>
                         <video preload="none"><source src="/prima.webm" type="video/webm; codecs=vp8"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/rss-demo" -> """<html><head><link rel="alternate" type="application/rss+xml" href="/episodes.rss"></head></html>"""
