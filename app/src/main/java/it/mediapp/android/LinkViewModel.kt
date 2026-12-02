@@ -67,9 +67,9 @@ internal class LinkViewModel(
         mutableState.value = LinkState(input)
     }
 
-    fun openLink(input: String) {
+    fun openLink(input: String, allowInitialBrowserFallback: Boolean = true) {
         edit(input)
-        analyze()
+        analyze(allowInitialBrowserFallback)
     }
 
     fun openSavedLink(input: String) {
@@ -97,7 +97,7 @@ internal class LinkViewModel(
         analyze()
     }
 
-    fun analyze() {
+    fun analyze(allowInitialBrowserFallback: Boolean = true) {
         if (mutableState.value.analyzing) return
         val input = mutableState.value.input
         val url = MediaUrlPolicy.parse(input)
@@ -114,7 +114,12 @@ internal class LinkViewModel(
             else -> resolver
         }
         analysis = viewModelScope.launch {
-            val discovery = sourceResolver.resolve(url).toState(input, url, title)
+            val resolution = sourceResolver.resolve(url)
+            val discovery = if (!allowInitialBrowserFallback && resolution == MediaResolution.PageProbeDenied) {
+                LinkState(input, error = LinkError.AccessDenied)
+            } else {
+                resolution.toState(input, url, title)
+            }
             mutableState.value = preferredCandidate(discovery)?.let {
                 resolveCandidate(it, discovery)
             } ?: discovery

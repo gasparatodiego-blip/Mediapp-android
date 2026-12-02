@@ -268,6 +268,19 @@ class LinkViewModelTest {
         assertEquals(page, model.state.value.input)
     }
 
+    @Test fun aDeniedNativeRecoveryDoesNotAutomaticallyReopenTheBrowser() {
+        val page = "https://example.com/episode.html".toHttpUrl()
+        val model = LinkViewModel(resolver = resolving { MediaResolution.PageProbeDenied })
+
+        model.openLink(page.toString())
+        assertEquals(page, model.state.value.webFallbackPage)
+
+        model.openLink(page.toString(), allowInitialBrowserFallback = false)
+        assertEquals(LinkError.AccessDenied, model.state.value.error)
+        assertNull(model.state.value.webFallbackPage)
+        assertNull(model.state.value.video)
+    }
+
     @Test fun deniedW3SchoolsCandidateReturnsToOriginalWebPlayer() {
         val page = "https://www.w3schools.com/html/html5_video.asp".toHttpUrl()
         val mp4 = checkNotNull(page.resolve("mov_bbb.mp4"))
