@@ -14,6 +14,36 @@ import org.junit.Test
 class RssCatalogProviderTest {
     private val source = SavedSource("https://publisher.example/")
 
+    @Test fun followsPublicHomepageRedirectAndKeepsTheSavedSource() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder().followRedirects(false)
+            .addInterceptor(MediaRedirects())
+            .addInterceptor { chain ->
+                val request = chain.request()
+                requests += request.url.toString()
+                val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Fixture")
+                when (request.url.toString()) {
+                    source.url -> response.code(301).header("Location", "https://new.example/")
+                        .body("".toResponseBody()).build()
+                    "https://new.example/" -> response.code(200).body(
+                        """<head><link rel="alternate" type="application/rss+xml" href="/feed/"></head>"""
+                            .toResponseBody("text/html".toMediaType()),
+                    ).build()
+                    "https://new.example/feed/" -> response.code(200).body(
+                        """<rss><channel><item><title>Film</title><link>/film</link>
+                            <description><![CDATA[<img src="/poster.jpg">]]></description>
+                            </item></channel></rss>""".toResponseBody("application/rss+xml".toMediaType()),
+                    ).build()
+                    else -> error("Richiesta inattesa")
+                }
+            }.build()
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(source)
+        assertEquals(SearchSourceReport(source, SearchSourceStatus.Found, 1), report.sources.single())
+        assertEquals("https://new.example/film", report.results.single().pageUrl.toString())
+        assertEquals("https://new.example/poster.jpg", report.results.single().posterUrl.toString())
+        assertEquals(listOf(source.url, "https://new.example/", "https://new.example/feed/"), requests)
+    }
+
     @Test fun discoversTheSameOriginFeedAndDistinguishesPosterAndVideoEnclosures() = runBlocking {
         val requests = mutableListOf<String>()
         val client = fixture(requests) { path ->

@@ -90,5 +90,8 @@
     <string name="home_catalog_source_unsupported">Manca un adattatore di catalogo per questa sorgente.</string>
     <string name="home_catalog_external_feed">Impossibile caricare il feed RSS dichiarato su %1$s.</string>
     <string name="home_catalog_use_feed">Usa il link del feed</string>
-    <string name="home_catalog_from_site">Dal catalogo di %1$s</string>
+    <string name="home_catalog_from_site">Da %1$s</string>
+    <string name="home_source_directory">Sorgenti attive</string>
+    <string name="home_catalog_refresh_short">Aggiorna</string>
+    <string name="home_source_access_denied">Accesso negato dal sito.</string>
 </resources>

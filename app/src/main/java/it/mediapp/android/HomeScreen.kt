@@ -245,7 +245,12 @@ internal fun HomeScreen(
         Column(Modifier.safeDrawingPadding().imePadding()) {
             if (tab == HomeTab.Start) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp),
+                    modifier = Modifier.fillMaxWidth().background(
+                        Brush.horizontalGradient(listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                            MaterialTheme.colorScheme.background,
+                        )),
+                    ).padding(start = 18.dp, end = 12.dp, top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -338,6 +343,9 @@ internal fun HomeScreen(
                             val browsePlatforms: (@Composable () -> Unit)? = if (metadata != null) {
                                 { PlatformTiles(explorePlatform) }
                             } else null
+                            val browseDirectory: (@Composable () -> Unit)? = if (hasEnabledSources) {
+                                { HomeSourceDirectory(catalog, browseSource, onBrowseLink) { changeTab(HomeTab.Sources) } }
+                            } else null
                             homeCatalogItems(
                                 catalog, artworkClient, onRefreshHomeCatalog,
                                 onManageSources = { changeTab(HomeTab.Sources) },
@@ -345,6 +353,7 @@ internal fun HomeScreen(
                                 onSelect = { selectedTitle = it },
                                 selectedSource = visibleSourceFilter,
                                 platforms = browsePlatforms,
+                                sourceDirectory = browseDirectory,
                             )
                             val personalShelves = listOf(
                                 Triple(R.string.home_your_library, sourceContent.saved, HomeTab.Library),

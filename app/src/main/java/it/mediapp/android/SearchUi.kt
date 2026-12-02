@@ -375,6 +375,7 @@ internal fun searchSourceMessage(report: SearchSourceReport, catalog: Boolean): 
         SearchSourceStatus.Timeout -> stringResource(R.string.search_source_timeout)
         SearchSourceStatus.NetworkError -> stringResource(R.string.search_source_network_error)
         SearchSourceStatus.Incompatible -> stringResource(R.string.search_source_incompatible)
+        SearchSourceStatus.AccessDenied -> stringResource(R.string.home_source_access_denied)
         SearchSourceStatus.ExternalFeed -> stringResource(
             R.string.home_catalog_external_feed, report.externalFeed?.host.orEmpty(),
         )

@@ -45,7 +45,7 @@ internal data class SearchResult(
 internal data class CatalogEpisode(val season: Int, val number: Int, val title: String, val videoUrl: HttpUrl)
 
 internal enum class SearchSourceStatus {
-    Found, Empty, Unsupported, Invalid, Timeout, NetworkError, Incompatible, ExternalFeed,
+    Found, Empty, Unsupported, Invalid, Timeout, NetworkError, Incompatible, ExternalFeed, AccessDenied,
 }
 
 internal data class SearchSourceReport(
@@ -170,8 +170,8 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
             SourceAnswer(SearchSourceStatus.Unsupported)
         } catch (error: ExternalCatalogFeedException) {
             SourceAnswer(SearchSourceStatus.ExternalFeed, externalFeed = error.url)
-        } catch (_: SearchIncompatibleException) {
-            SourceAnswer(SearchSourceStatus.Incompatible)
+        } catch (error: SearchIncompatibleException) {
+            SourceAnswer(if (error.accessDenied) SearchSourceStatus.AccessDenied else SearchSourceStatus.Incompatible)
         } catch (_: BlockedMediaRequest) {
             SourceAnswer(SearchSourceStatus.Incompatible)
         } catch (_: SocketTimeoutException) {

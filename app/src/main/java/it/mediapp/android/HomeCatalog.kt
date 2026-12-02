@@ -36,7 +36,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import okhttp3.OkHttpClient
@@ -50,6 +49,7 @@ internal fun LazyListScope.homeCatalogItems(
     onSelect: (SearchResult) -> Unit,
     selectedSource: String? = null,
     platforms: (@Composable () -> Unit)? = null,
+    sourceDirectory: (@Composable () -> Unit)? = null,
 ) {
     val populatedSources = state.titlesBySource.filter { (source, entries) ->
         entries.isNotEmpty() && (selectedSource == null || source.url == selectedSource)
@@ -57,7 +57,7 @@ internal fun LazyListScope.homeCatalogItems(
     populatedSources.forEach { (source, entries) ->
         item(key = "home-website:${source.url}") {
             CatalogShelf(
-                stringResource(R.string.home_catalog_from_site, displayHost(source.url)), entries,
+                stringResource(R.string.home_catalog_from_site, displayHost(source.url).removePrefix("www.")), entries,
                 artworkClient, onSelect, modifier = Modifier.testTag("home-source-shelf:${source.url}"),
                 onBrowse = { onBrowseSource(source) },
             )
@@ -72,6 +72,7 @@ internal fun LazyListScope.homeCatalogItems(
     if (series.isNotEmpty()) item(key = "home-catalog-series") {
         CatalogShelf(stringResource(R.string.home_catalog_series), series, artworkClient, onSelect)
     }
+    if (sourceDirectory != null) item(key = "home-source-directory") { sourceDirectory() }
     if (state.loading || populatedSources.isEmpty()) {
         item(key = "home-catalog-status") {
             val label = when {
@@ -102,6 +103,48 @@ internal fun LazyListScope.homeCatalogItems(
 }
 
 @Composable
+internal fun HomeSourceDirectory(
+    state: HomeCatalogState,
+    onBrowseSource: (SavedSource) -> Unit,
+    onOpenWebPage: (String) -> Unit,
+    onManageSources: () -> Unit,
+) {
+    val reports = state.sourceReports.associateBy { it.source }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HomeShelfHeading(stringResource(R.string.home_source_directory), Modifier.weight(1f))
+            TextButton(onClick = onManageSources) { Text(stringResource(R.string.home_tab_sources)) }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("home-source-directory")) {
+            items(state.activeSources, key = SavedSource::url) { source ->
+                val catalogReady = !state.titlesBySource[source].isNullOrEmpty()
+                Card(
+                    onClick = {
+                        if (catalogReady) onBrowseSource(source) else onOpenWebPage(source.url)
+                    },
+                    modifier = Modifier.width(164.dp).testTag("home-source:${source.url}"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(displayHost(source.url).removePrefix("www."), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val label = when {
+                            catalogReady -> R.string.search_catalog_browse
+                            reports[source]?.status == SearchSourceStatus.AccessDenied -> R.string.home_source_access_denied
+                            else -> R.string.web_session_open_site
+                        }
+                        Text(
+                            stringResource(label), maxLines = 2,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun HomeCatalogControls(
     state: HomeCatalogState,
     selectedSource: String?,
@@ -110,25 +153,17 @@ internal fun HomeCatalogControls(
 ) {
     val loaded = state.activeSources.filter { !state.titlesBySource[it].isNullOrEmpty() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        HomeShelfHeading(stringResource(R.string.home_your_sources))
+        if (state.activeSources.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(R.string.home_your_sources),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
+                    stringResource(R.string.home_catalog_count, loaded.size, state.activeSources.size),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (state.activeSources.isNotEmpty()) {
-                    Text(
-                        stringResource(R.string.home_catalog_count, loaded.size, state.activeSources.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (state.activeSources.isNotEmpty()) {
                 TextButton(onClick = onRefresh, enabled = !state.loading) {
-                    Text(stringResource(R.string.search_catalog_refresh))
+                    Text(stringResource(R.string.home_catalog_refresh_short))
                 }
             }
         }
