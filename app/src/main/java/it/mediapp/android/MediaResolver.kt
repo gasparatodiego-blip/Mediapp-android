@@ -6,7 +6,7 @@ interface MediaResolver {
     suspend fun resolve(url: HttpUrl): MediaResolution
 }
 
-enum class MediaFormat { MP4, HLS, DASH }
+enum class MediaFormat { MP4, HLS, DASH, WEBM }
 
 sealed interface MediaResolution {
     // Keep the URL in memory and out of user messages, logs and saved state.

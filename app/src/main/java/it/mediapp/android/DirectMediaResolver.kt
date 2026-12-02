@@ -91,6 +91,7 @@ internal fun startsAtFirstByte(contentRange: String?): Boolean {
 
 private const val PROBE_BYTES = 2_048L
 private const val MP4_SIGNATURE_BYTES = 12
+private val EBML_SIGNATURE = byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte())
 private val GENERIC_MEDIA_TYPES = setOf("application/octet-stream", "binary/octet-stream")
 private val MP4_TYPES = setOf("video/mp4", "application/mp4") + GENERIC_MEDIA_TYPES
 private val HLS_TYPES = setOf(
@@ -105,6 +106,9 @@ internal fun identifyFormat(prefix: ByteArray, contentType: String?): MediaForma
     if ((mime == null || mime in MP4_TYPES) && prefix.size >= MP4_SIGNATURE_BYTES &&
         String(prefix, 4, 4, Charsets.US_ASCII) == "ftyp"
     ) return MediaFormat.MP4
+    if (mime == "video/webm" && prefix.size >= EBML_SIGNATURE.size &&
+        EBML_SIGNATURE.indices.all { prefix[it] == EBML_SIGNATURE[it] }
+    ) return MediaFormat.WEBM
 
     val header = prefix.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
     if ((mime == null || mime in HLS_TYPES) && header.lineSequence().first().trimEnd() == "#EXTM3U") {

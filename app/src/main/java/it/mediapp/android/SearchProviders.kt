@@ -25,6 +25,9 @@ internal fun publicSearchProviders(client: OkHttpClient): List<SearchProvider> =
     listOf(VideoJsonFeedProvider(client), CommonsSearchProvider(client), ArchiveSearchProvider(client))
 
 private val commonsOrigin = "https://commons.wikimedia.org/".toHttpUrl()
+private val commonsUploadOrigin = "https://upload.wikimedia.org/".toHttpUrl()
+private val commonsNativeVideoTypes = setOf("video/mp4", "video/webm")
+private val commonsNativeVideoExtensions = setOf("mp4", "webm")
 private val archiveOrigin = "https://archive.org/".toHttpUrl()
 private const val MAX_API_RESPONSE_BYTES = 256L * 1024
 private const val API_USER_AGENT = "Mediapp/0.1 (Android; https://github.com/gasparatodiego-blip/Mediapp-android)"
@@ -121,10 +124,53 @@ private val VIDEO_FEED_MIME_TYPES = setOf(
     "video/mp4", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
 )
 
-private class CommonsSearchProvider(private val client: OkHttpClient) : SearchProvider {
+private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogPlaybackProvider {
     override fun supports(source: HttpUrl): Boolean = MediaUrlPolicy.sameOrigin(commonsOrigin, source)
 
     override fun searchScope(source: HttpUrl): HttpUrl = commonsOrigin
+
+    override fun supportsItem(page: HttpUrl): Boolean = itemTitle(page) != null
+
+    override fun canReopenItem(page: HttpUrl): Boolean =
+        itemTitle(page)?.substringAfterLast('.', "")?.lowercase() in commonsNativeVideoExtensions
+
+    override suspend fun mediaForItem(page: HttpUrl): MediaResolution {
+        val title = itemTitle(page) ?: return MediaResolution.Unsupported
+        val url = commonsOrigin.newBuilder()
+            .addPathSegments("w/api.php")
+            .addQueryParameter("action", "query")
+            .addQueryParameter("titles", title)
+            .addQueryParameter("prop", "imageinfo|info")
+            .addQueryParameter("iiprop", "url|mime|extmetadata")
+            .addQueryParameter("iiextmetadatafilter", "LicenseShortName|Restrictions")
+            .addQueryParameter("iiextmetadatalanguage", "en")
+            .addQueryParameter("inprop", "url")
+            .addQueryParameter("format", "json")
+            .addQueryParameter("formatversion", "2")
+            .build()
+        val response = try {
+            client.getSearchJsonPage(url, FixedRedirectOrigin(commonsOrigin)).json
+        } catch (error: SearchIncompatibleException) {
+            return if (error.accessDenied) MediaResolution.AccessDenied else MediaResolution.Unsupported
+        } catch (_: BlockedMediaRequest) {
+            return MediaResolution.Blocked
+        } catch (_: IOException) {
+            return MediaResolution.NetworkError
+        }
+        val item = response.objectValue("query")?.arrayValue("pages")?.singleOrNull()?.asObject()
+            ?: return MediaResolution.Unsupported
+        val canonical = item.stringValue("canonicalurl")?.let(MediaUrlPolicy::parse)
+        if (item["ns"]?.asJsonInteger() != 6 || canonical?.let(::itemTitle) != title) {
+            return MediaResolution.Unsupported
+        }
+        val image = item.firstImageInfo() ?: return MediaResolution.Unsupported
+        if (!image.hasPublicCommonsLicense()) return MediaResolution.AccessDenied
+        if (image.stringValue("mime") !in commonsNativeVideoTypes) return MediaResolution.IncompatibleFormat
+        val file = image.stringValue("url")?.let(MediaUrlPolicy::parse)?.takeIf {
+            MediaUrlPolicy.sameOrigin(commonsUploadOrigin, it) && it.encodedPath.startsWith("/wikipedia/commons/")
+        } ?: return MediaResolution.Unsupported
+        return MediaResolution.Candidates(listOf(file), sanitizeWebPageTitle(title.removePrefix("File:")))
+    }
 
     override suspend fun search(source: HttpUrl, query: String): List<SearchResult> {
         val url = commonsOrigin.newBuilder()
@@ -157,24 +203,32 @@ private class CommonsSearchProvider(private val client: OkHttpClient) : SearchPr
 
     private fun toVideoResult(page: JsonObject): SearchResult? {
         if (page["ns"]?.asJsonInteger() != 6) return null
-        val image = page.arrayValue("imageinfo")?.firstOrNull()?.asObject() ?: return null
-        if (image.stringValue("mime")?.startsWith("video/") != true) return null
-        val metadata = image.objectValue("extmetadata") ?: return null
-        if (metadata.objectValue("Restrictions")?.stringValue("value") != "") return null
-        val license = metadata.objectValue("LicenseShortName")?.stringValue("value") ?: return null
-        if (!commonsFreeLicense.matches(license)) return null
-
+        val image = page.firstImageInfo() ?: return null
+        val mime = image.stringValue("mime") ?: return null
+        if (!mime.startsWith("video/") || !image.hasPublicCommonsLicense()) return null
         val pageUrl = page.stringValue("canonicalurl")?.let(MediaUrlPolicy::parse) ?: return null
-        if (!supports(pageUrl) || pageUrl.query != null || pageUrl.pathSegments.size != 2 ||
-            pageUrl.pathSegments[0] != "wiki" || !pageUrl.pathSegments[1].startsWith("File:")
-        ) return null
+        if (itemTitle(pageUrl) == null) return null
         val rawTitle = page.stringValue("title")?.removePrefix("File:")
         val title = sanitizeWebPageTitle(rawTitle) ?: return null
-        return SearchResult(title, pageUrl)
+        return SearchResult(title, pageUrl, catalogPlayback = mime in commonsNativeVideoTypes && canReopenItem(pageUrl))
+    }
+
+    private fun itemTitle(page: HttpUrl): String? =
+        page.pathSegments.lastOrNull()?.takeIf {
+            MediaUrlPolicy.allows(page) && supports(page) && page.query == null && page.pathSegments.size == 2 &&
+                page.pathSegments.first() == "wiki" && it.startsWith("File:") && it.length > "File:".length && '|' !in it
+        }?.replace('_', ' ')
+
+    private fun JsonObject.firstImageInfo(): JsonObject? = arrayValue("imageinfo")?.firstOrNull()?.asObject()
+
+    private fun JsonObject.hasPublicCommonsLicense(): Boolean {
+        val metadata = objectValue("extmetadata") ?: return false
+        val license = metadata.objectValue("LicenseShortName")?.stringValue("value") ?: return false
+        return metadata.objectValue("Restrictions")?.stringValue("value") == "" && commonsFreeLicense.matches(license)
     }
 }
 
-private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogPlaybackProvider {
+private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogProvider, CatalogPlaybackProvider {
     override fun supports(source: HttpUrl): Boolean = MediaUrlPolicy.sameOrigin(archiveOrigin, source)
 
     override fun searchScope(source: HttpUrl): HttpUrl = archiveOrigin

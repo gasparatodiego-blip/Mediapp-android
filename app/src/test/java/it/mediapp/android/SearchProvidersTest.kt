@@ -37,8 +37,8 @@ class SearchProvidersTest {
         assertFalse(provider.supports("https://commons.wikimedia.org.example.net/".toHttpUrl()))
         assertEquals(
             listOf(
-                SearchResult("First.webm", "https://commons.wikimedia.org/wiki/File:First.webm".toHttpUrl()),
-                SearchResult("Second.webm", "https://commons.wikimedia.org/wiki/File:Second.webm".toHttpUrl()),
+                SearchResult("First.webm", "https://commons.wikimedia.org/wiki/File:First.webm".toHttpUrl(), catalogPlayback = true),
+                SearchResult("Second.webm", "https://commons.wikimedia.org/wiki/File:Second.webm".toHttpUrl(), catalogPlayback = true),
             ),
             provider.search(commons, "farfalla"),
         )
