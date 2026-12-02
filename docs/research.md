@@ -210,7 +210,7 @@ Mediapp riconosce gli allegati `video/webm` dichiarati nei cataloghi JSON Feed e
 
 ### WebM dichiarato nelle pagine
 
-Il resolver HTML nativo include le sorgenti WebM dichiarate nel video HTML o nei metadati Open Graph. La verifica nativa richiede ancora il tipo di risposta `video/webm` e l’intestazione EBML prima di passare a Media3. La scansione delle pagine dinamiche in WebView conserva il comportamento attuale. [Elemento HTML video](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video) · [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
+Il resolver HTML nativo include le sorgenti WebM dichiarate nel video HTML o nei metadati Open Graph. Se il tipo HTTP è generico o assente, la sonda accetta WebM solo quando l’intestazione EBML letta entro il limite della sonda dichiara `DocType=webm`. Il player Media3 verifica poi il contenitore durante la riproduzione. [Elemento HTML video](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video) · [RFC 8794](https://www.rfc-editor.org/rfc/rfc8794.html#section-11.2.6) · [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
 
 ### Recupero se la WebView si arresta o il caricamento scade
 

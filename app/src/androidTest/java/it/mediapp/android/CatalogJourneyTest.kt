@@ -296,7 +296,7 @@ class CatalogJourneyTest {
         }
     }
 
-    @Test fun distinguishesHtmlVideoCandidatesByFormatAndPlaysWebm() {
+    @Test fun distinguishesHtmlVideoFormatsAndPlaysWebmWithGenericMime() {
         val url = "https://publisher.example/formats-demo.html"
         val title = "Video WebM autorizzato"
         val window = compose.activity.window
@@ -322,6 +322,7 @@ class CatalogJourneyTest {
         webmButton.performScrollTo().performClick()
         awaitPlayback(link, title)
         assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
+        assertEquals("https://publisher.example/generic.webm", link.state.value.video?.url.toString())
         assertEquals(url, link.state.value.libraryUrl)
     }
 
@@ -890,7 +891,7 @@ class CatalogJourneyTest {
                     "/formats-demo.html" -> """<title>Video WebM autorizzato</title>
                         <video preload="none">
                             <source src="/fixture.mp4" type="video/mp4">
-                            <source src="/prima.webm" type="video/webm">
+                            <source src="/generic.webm" type="video/webm">
                             <source src="/video">
                         </video>""".toResponseBody("text/html".toMediaType())
                     "/webm-demo.html", "/episodes/42" -> """<title>Video WebM autorizzato</title>
@@ -932,16 +933,20 @@ class CatalogJourneyTest {
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
                     "/serie-3.json" -> SERIES_THIRD_PAGE.toResponseBody("application/feed+json".toMediaType())
-                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.webm", "/seconda.mp4",
+                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.webm", "/generic.webm", "/seconda.mp4",
                     COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {
-                        val isWebm = url.encodedPath in setOf("/prima.webm", COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
+                        val isWebm = url.encodedPath in setOf("/prima.webm", "/generic.webm", COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
                         val bytes = if (isWebm) webm else media
                         val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
                         if (first != null) {
                             response.code(206)
                             response.header("Content-Range", "bytes $first-${bytes.lastIndex}/${bytes.size}")
                         }
-                        val mime = if (isWebm) "video/webm" else "video/mp4"
+                        val mime = when {
+                            url.encodedPath == "/generic.webm" -> "application/octet-stream"
+                            isWebm -> "video/webm"
+                            else -> "video/mp4"
+                        }
                         bytes.copyOfRange(first ?: 0, bytes.size).toResponseBody(mime.toMediaType())
                     }
                     else -> error("Unexpected fixture request: ${url.host}${url.encodedPath}")

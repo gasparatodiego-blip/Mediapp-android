@@ -123,10 +123,33 @@ class CommonsCatalogPlaybackTest {
         }
     }
 
-    @Test fun requiresTheWebmMimeAndAnEbmlHeader() {
+    @Test fun requiresAnEbmlHeaderForAnExplicitWebmMime() {
         assertEquals(MediaFormat.WEBM, identifyFormat(EBML, "video/webm"))
         assertNull(identifyFormat(EBML, "video/x-matroska"))
         assertNull(identifyFormat("not a container".toByteArray(), "video/webm"))
+    }
+
+    @Test fun acceptsGenericWebmOnlyWhenTheEbmlHeaderDeclaresTheWebmDocType() {
+        val webmHeader = EBML + byteArrayOf(0x87.toByte(), 0x42, 0x82.toByte(), 0x84.toByte()) + "webm".encodeToByteArray()
+        val matroskaHeader = EBML + byteArrayOf(0x8b.toByte(), 0x42, 0x82.toByte(), 0x88.toByte()) + "matroska".encodeToByteArray()
+        val misleadingBytes = webmHeader.copyOf().apply { this[6] = 0x81.toByte() }
+        val paddedHeader = webmHeader.copyOf(webmHeader.size + 1).apply {
+            this[4] = 0x88.toByte()
+            this[7] = 0x85.toByte()
+        }
+        val unknownHeaderSize = webmHeader.copyOf().apply { this[4] = 0xff.toByte() }
+        val wideHeaderSize = EBML + byteArrayOf(1, 0, 0, 0, 0, 0, 0, 7) + webmHeader.copyOfRange(5, webmHeader.size)
+
+        assertEquals(MediaFormat.WEBM, identifyFormat(webmHeader, "application/octet-stream"))
+        assertEquals(MediaFormat.WEBM, identifyFormat(webmHeader, null))
+        assertEquals(MediaFormat.WEBM, identifyFormat(paddedHeader, "binary/octet-stream"))
+        assertEquals(MediaFormat.WEBM, identifyFormat(wideHeaderSize, "application/octet-stream"))
+        assertNull(identifyFormat(webmHeader, "video/x-matroska"))
+        assertNull(identifyFormat(webmHeader.copyOf(webmHeader.size - 1), "application/octet-stream"))
+        assertNull(identifyFormat(EBML, "application/octet-stream"))
+        assertNull(identifyFormat(matroskaHeader, "application/octet-stream"))
+        assertNull(identifyFormat(misleadingBytes, "application/octet-stream"))
+        assertNull(identifyFormat(unknownHeaderSize, "application/octet-stream"))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
