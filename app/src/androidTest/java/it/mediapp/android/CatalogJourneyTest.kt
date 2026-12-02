@@ -642,14 +642,25 @@ class CatalogJourneyTest {
         }
     }
 
-    @Test fun resumesAWebmEpisodeAndItsQueueAfterSavingAnotherSeries() {
+    @Test fun resumesAWebmEpisodeAndRetriesTheNextEpisodeInItsQueue() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
         storage.edit().clear().commit()
         fun library() = MediappLibrary({ name -> storage.getString(name, null) }) { name, value ->
             storage.edit().putString(name, value).apply()
         }
-        val client = fixtureClient()
+        val failNextEpisode = AtomicBoolean(true)
+        val client = fixtureClient().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                val request = chain.request()
+                if (request.url.encodedPath == "/seconda.mp4" && failNextEpisode.compareAndSet(true, false)) {
+                    Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(503).message("Fixture")
+                        .body(ByteArray(0).toResponseBody()).build()
+                } else {
+                    chain.proceed(request)
+                }
+            })
+        }.build()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
         val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
@@ -709,6 +720,11 @@ class CatalogJourneyTest {
         compose.runOnUiThread {
             requireNotNull(playerView(window.decorView)?.player).apply { seekTo(duration - 150) }
         }
+        val retry = compose.onNodeWithText(label(R.string.retry_playback))
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { retry.fetchSemanticsNode() }.isSuccess }
+        compose.onNodeWithText(label(R.string.error_network)).assertExists()
+        compose.onNodeWithText("Seconda").assertExists()
+        retry.performScrollTo().performClick()
         awaitPlayback(link, "Seconda")
         assertEquals(MediaFormat.MP4, link.state.value.video?.format)
     }

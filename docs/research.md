@@ -218,6 +218,8 @@ Dopo l’arresto del renderer o il timeout di caricamento, **Analizza senza brow
 
 Se la verifica nativa di una sorgente rilevata restituisce un errore di rete, **Riprova riproduzione** ripete la verifica del medesimo URL. Le altre sorgenti restano selezionabili. I dinieghi di accesso e i formati incompatibili mantengono i propri messaggi.
 
+Lo stesso comando è disponibile se la verifica di un video dichiarato dal catalogo, incluso l’episodio successivo di una coda, fallisce per un errore di rete. Durante il tentativo il titolo resta associato all’episodio e, dopo l’avvio, la coda continua normalmente.
+
 ### Formato suggerito nella scelta della sorgente
 
 Quando il nome del file nell’URL indica MP4, WebM, HLS o DASH, Mediapp mostra il formato accanto al dominio nel selettore. Le sorgenti senza un’estensione riconosciuta conservano la dicitura generica. Il nome del file serve alla scelta, mentre la sonda nativa continua a verificare il formato effettivo. [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
