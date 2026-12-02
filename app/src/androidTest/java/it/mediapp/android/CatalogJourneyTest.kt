@@ -34,6 +34,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -215,7 +216,10 @@ class CatalogJourneyTest {
         val library = MediappLibrary({ null }) { _, _ -> }
         check(library.addSource("https://archive.org/details/prelinger"))
         val client = fixtureClient().newBuilder()
-            .dns { listOf(InetAddress.getByAddress(byteArrayOf(93, 1, 1, 1))) }
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    listOf(InetAddress.getByAddress(byteArrayOf(93, 1, 1, 1)))
+            })
             .build()
         val settings = CatalogMetadataSession(compose.activity, client)
         check(settings.saveToken(TMDB_FIXTURE_TOKEN))
