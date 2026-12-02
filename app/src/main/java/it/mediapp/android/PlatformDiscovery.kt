@@ -162,7 +162,9 @@ private fun <T : Any> PlatformDataSection(
             is PlatformData.Loaded -> content(result.data)
             is PlatformData.Error -> {
                 Text(stringResource(if (result.tokenRejected) R.string.tmdb_token_rejected else R.string.tmdb_error))
-                TextButton(onClick = if (result.tokenRejected) onSetup else { { retry++ } }) {
+                TextButton(onClick = {
+                    if (result.tokenRejected) onSetup() else retry += 1
+                }) {
                     Text(stringResource(if (result.tokenRejected) R.string.tmdb_settings else R.string.search_catalog_refresh))
                 }
             }
