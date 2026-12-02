@@ -57,7 +57,8 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
             val title = sanitizeWebPageTitle(item.stringValue("title")) ?: return@forEach
             val video = item.arrayValue("attachments")?.firstNotNullOfOrNull { attachment ->
                 val metadata = attachment.asObject() ?: return@firstNotNullOfOrNull null
-                if (metadata.stringValue("mime_type") !in VIDEO_FEED_MIME_TYPES) return@firstNotNullOfOrNull null
+                val mimeType = metadata.stringValue("mime_type")?.substringBefore(';')?.trim()?.lowercase()
+                if (mimeType !in VIDEO_FEED_MIME_TYPES) return@firstNotNullOfOrNull null
                 metadata.stringValue("url")?.let(MediaUrlPolicy::parse)
             } ?: return@forEach
             val extension = item.objectValue("_mediapp")
@@ -120,7 +121,7 @@ private const val MAX_FEED_ITEMS = 120
 private const val MAX_FEED_PAGES = 3
 private val VIDEO_FEED_VERSIONS = setOf("https://jsonfeed.org/version/1", "https://jsonfeed.org/version/1.1")
 internal val VIDEO_FEED_MIME_TYPES = setOf(
-    "video/mp4", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
+    "video/mp4", "video/webm", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
 )
 
 private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogPlaybackProvider {
