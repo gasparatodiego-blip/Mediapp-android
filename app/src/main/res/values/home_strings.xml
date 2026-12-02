@@ -75,4 +75,5 @@
     <string name="home_catalog_loading">Caricamento delle tue sorgenti…</string>
     <string name="home_catalog_source_empty">Il catalogo non ha restituito titoli.</string>
     <string name="home_catalog_source_unsupported">Manca un adattatore di catalogo per questa sorgente.</string>
+    <string name="home_catalog_from_site">Da %1$s</string>
 </resources>

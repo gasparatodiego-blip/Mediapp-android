@@ -177,3 +177,7 @@ La Home dà precedenza ai film e alle serie delle sorgenti configurate riconosci
 ### Home limitata alle sorgenti salvate
 
 La Home interroga i cataloghi degli URL aggiunti e attivi. Una fonte priva di adattatore viene segnalata con il suo indirizzo. I cataloghi vuoti, le risposte incompatibili e gli errori di rete hanno un esito distinto. Le raccolte dimostrative inserite in precedenza sono state rimosse dalla Home. Le voci già registrate restano consultabili in Libreria, Preferiti e Cronologia. La Home mostra le voci associate agli indirizzi attivi o ai titoli e agli episodi restituiti da quei cataloghi. [Stato in Compose](https://developer.android.com/develop/ui/compose/state)
+
+### Catalogo RSS dichiarato dal sito
+
+Le fonti attive con un adattatore già riconosciuto mantengono il comportamento precedente. Per gli altri siti HTTPS Mediapp legge i collegamenti RSS dichiarati nella testata della pagina inserita, sulla stessa origine. Le voci con immagini e link alla pagina del titolo aprono il browser integrato. Un allegato video esplicito viene passato al player e sottoposto alla verifica già esistente. AnimeSaturn, presente nella lista dell’utente, pubblica i feed Episodi e Anime nella propria testata. I loro allegati osservati sono JPEG o PNG. La pubblicazione del feed permette di leggere le novità, mentre riproduzione e autorizzazioni dipendono dalla pagina originale. [Specifica RSS 2.0](https://www.rssboard.org/rss-specification) · [Link alternate](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel)

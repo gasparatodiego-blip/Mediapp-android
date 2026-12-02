@@ -22,7 +22,7 @@ import okhttp3.Response
 import org.jsoup.Jsoup
 
 internal fun publicSearchProviders(client: OkHttpClient): List<SearchProvider> =
-    listOf(VideoJsonFeedProvider(client), CommonsSearchProvider(client), ArchiveSearchProvider(client))
+    listOf(VideoJsonFeedProvider(client), CommonsSearchProvider(client), ArchiveSearchProvider(client), RssCatalogProvider(client))
 
 private val commonsOrigin = "https://commons.wikimedia.org/".toHttpUrl()
 private val commonsUploadOrigin = "https://upload.wikimedia.org/".toHttpUrl()
@@ -121,7 +121,7 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
 private const val MAX_FEED_ITEMS = 120
 private const val MAX_FEED_PAGES = 3
 private val VIDEO_FEED_VERSIONS = setOf("https://jsonfeed.org/version/1", "https://jsonfeed.org/version/1.1")
-private val VIDEO_FEED_MIME_TYPES = setOf(
+internal val VIDEO_FEED_MIME_TYPES = setOf(
     "video/mp4", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
 )
 
@@ -388,9 +388,18 @@ private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = getSe
 private suspend fun OkHttpClient.getSearchJsonPage(
     url: HttpUrl,
     fixedOrigin: FixedRedirectOrigin? = null,
-): SearchJsonPage = suspendCancellableCoroutine { continuation ->
+): SearchJsonPage = readCatalogResponse(url, "application/json, application/feed+json", fixedOrigin) {
+    SearchJsonPage(it.request.url, it.readSearchJson(url))
+}
+
+internal suspend fun <T> OkHttpClient.readCatalogResponse(
+    url: HttpUrl,
+    accept: String,
+    fixedOrigin: FixedRedirectOrigin?,
+    consume: (Response) -> T,
+): T = suspendCancellableCoroutine { continuation ->
     val request = Request.Builder().url(url)
-        .header("Accept", "application/json, application/feed+json")
+        .header("Accept", accept)
         .header("User-Agent", API_USER_AGENT)
         .tag(FixedRedirectOrigin::class.java, fixedOrigin)
         .build()
@@ -403,7 +412,7 @@ private suspend fun OkHttpClient.getSearchJsonPage(
 
         override fun onResponse(call: Call, response: Response) {
             val result = try {
-                response.use { SearchJsonPage(it.request.url, it.readSearchJson(url)) }
+                response.use(consume)
             } catch (e: IOException) {
                 continuation.resumeWithException(e)
                 return
@@ -416,7 +425,7 @@ private suspend fun OkHttpClient.getSearchJsonPage(
     })
 }
 
-private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
+internal fun Response.checkCatalogResponse(expectedUrl: HttpUrl) {
     if (!MediaUrlPolicy.sameOrigin(expectedUrl, request.url)) throw SearchIncompatibleException()
     when (code) {
         401, 403, 451 -> throw SearchIncompatibleException(accessDenied = true)
@@ -425,6 +434,10 @@ private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
         200 -> Unit
         else -> throw SearchIncompatibleException()
     }
+}
+
+private fun Response.readSearchJson(expectedUrl: HttpUrl): JsonObject {
+    checkCatalogResponse(expectedUrl)
     val body = body ?: throw SearchIncompatibleException()
     val type = body.contentType() ?: throw SearchIncompatibleException()
     if (type.type != "application" || type.subtype !in setOf("json", "feed+json")) throw SearchIncompatibleException()

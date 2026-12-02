@@ -39,6 +39,7 @@ internal data class SearchResult(
     val directVideo: Boolean = false,
     val episodes: List<CatalogEpisode> = emptyList(),
     val catalogPlayback: Boolean = false,
+    val webPage: Boolean = false,
 )
 
 internal data class CatalogEpisode(val season: Int, val number: Int, val title: String, val videoUrl: HttpUrl)
@@ -59,12 +60,13 @@ internal data class SearchReport(
 )
 
 internal class SearchIncompatibleException(val accessDenied: Boolean = false) : IOException()
+internal class SearchUnsupportedException : IOException()
 
 internal class SearchCoordinator(private val providers: List<SearchProvider>) {
     private val permits = Semaphore(3)
 
     fun canBrowse(source: SavedSource): Boolean =
-        source.enabled && catalogProvider(source) != null
+        source.enabled && catalogProvider(source, discover = false) != null
 
     suspend fun browse(source: SavedSource): SearchReport {
         val (provider, url) = catalogProvider(source)
@@ -76,10 +78,17 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
         return SearchReport(answer.results, listOf(SearchSourceReport(source, answer.status, answer.results.size)))
     }
 
-    private fun catalogProvider(source: SavedSource): Pair<CatalogProvider, HttpUrl>? {
+    private fun catalogProvider(source: SavedSource, discover: Boolean = true): Pair<CatalogProvider, HttpUrl>? {
         val url = MediappLibrary.storableUrl(source.url)?.let(MediaUrlPolicy::parse) ?: return null
-        val provider = providers.filterIsInstance<CatalogProvider>().firstOrNull { it.supportsCatalog(url) } ?: return null
-        return provider to url
+        val direct = providers.filterIsInstance<CatalogProvider>().firstOrNull {
+            it !is RssCatalogProvider && it.supportsCatalog(url)
+        }
+        if (direct != null) return direct to url
+        if (providers.any { it !is RssCatalogProvider && it.supports(url) }) return null
+        val catalog = providers.filterIsInstance<RssCatalogProvider>().firstOrNull {
+            discover || it.supportsCatalog(url)
+        }
+        return catalog?.let { it to url }
     }
 
     suspend fun search(
@@ -93,7 +102,10 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
         val requests = mutableMapOf<Pair<SearchProvider, HttpUrl>, Deferred<SourceAnswer>>()
         val pending = sources.take(MAX_SAVED_SOURCES).map { source ->
             val url = MediappLibrary.storableUrl(source.url)?.let(MediaUrlPolicy::parse)
-            val provider = url?.let { candidate -> providers.firstOrNull { it.supports(candidate) } }
+            val provider = url?.let { candidate ->
+                providers.firstOrNull { it.supports(candidate) }
+                    ?: providers.filterIsInstance<RssCatalogProvider>().firstOrNull()
+            }
             val answer = when {
                 url == null -> CompletableDeferred(SourceAnswer(SearchSourceStatus.Invalid))
                 provider == null -> CompletableDeferred(SourceAnswer(SearchSourceStatus.Unsupported))
@@ -152,6 +164,8 @@ internal class SearchCoordinator(private val providers: List<SearchProvider>) {
                     results,
                 )
             } ?: SourceAnswer(SearchSourceStatus.Timeout)
+        } catch (_: SearchUnsupportedException) {
+            SourceAnswer(SearchSourceStatus.Unsupported)
         } catch (_: SearchIncompatibleException) {
             SourceAnswer(SearchSourceStatus.Incompatible)
         } catch (_: BlockedMediaRequest) {

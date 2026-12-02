@@ -3,9 +3,6 @@ package it.mediapp.android
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -39,18 +36,28 @@ internal class SearchViewModel(private val coordinator: SearchCoordinator) : Vie
         mutableHomeCatalog.value = HomeCatalogState(activeSources = active, loading = active.isNotEmpty())
         if (active.isEmpty()) return
         homeRequest = viewModelScope.launch {
-            val reports = coroutineScope {
-                active.asReversed().map { source -> async { coordinator.browse(source) } }.awaitAll()
+            val reports = arrayOfNulls<SearchReport>(active.size)
+            active.asReversed().forEachIndexed { index, source ->
+                launch {
+                    reports[index] = coordinator.browse(source)
+                    val ready = reports.filterNotNull()
+                    mutableHomeCatalog.value = HomeCatalogState(
+                        activeSources = active,
+                        loading = ready.size < active.size,
+                        results = ready.flatMap(SearchReport::results).distinctBy(SearchResult::pageUrl),
+                        sourceReports = ready.flatMap(SearchReport::sources),
+                    )
+                }
             }
-            mutableHomeCatalog.value = HomeCatalogState(
-                activeSources = active,
-                results = reports.flatMap(SearchReport::results).distinctBy(SearchResult::pageUrl),
-                sourceReports = reports.flatMap(SearchReport::sources),
-            )
         }
     }
 
-    fun canBrowse(source: SavedSource) = coordinator.canBrowse(source)
+    fun canBrowse(source: SavedSource): Boolean = source.enabled && (
+        coordinator.canBrowse(source) ||
+            homeCatalog.value.sourceReports.any {
+                it.source == source && it.status in setOf(SearchSourceStatus.Found, SearchSourceStatus.Empty)
+            }
+        )
 
     fun browseCatalog(source: SavedSource) {
         request?.cancel()
