@@ -610,7 +610,7 @@ class CatalogJourneyTest {
         }
     }
 
-    @Test fun resumesAWebmEpisodeFromAPaginatedFeedAndPlaysTheNextEpisode() {
+    @Test fun resumesAWebmEpisodeAndItsQueueAfterSavingAnotherSeries() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
         storage.edit().clear().commit()
@@ -659,7 +659,12 @@ class CatalogJourneyTest {
             originalLibrary.entry("https://publisher.example/prima.webm")?.positionMs?.let { it >= 12_000 } == true
         }
         compose.onNodeWithText(label(R.string.return_home)).performScrollTo().performClick()
-        compose.runOnIdle { revision++ }
+        compose.runOnIdle {
+            originalLibrary.saveEpisodeQueue(
+                listOf(CatalogEpisode(1, 1, "Un’altra serie", "https://publisher.example/fixture.mp4".toHttpUrl())),
+            )
+            revision++
+        }
         val navigation = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation"))
         compose.onNode(navigation and hasText(label(R.string.home_tab_library))).performClick()
         val content = compose.onNodeWithTag("mediapp_screen_content")

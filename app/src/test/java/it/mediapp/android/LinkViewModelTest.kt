@@ -164,6 +164,42 @@ class LinkViewModelTest {
         restartedDuringTransition.playbackStarted(continued)
         restartedDuringTransition.playbackCompleted(continued)
         assertTrue(newModel().library?.episodeQueueFor(next.input).orEmpty().isEmpty())
+        assertTrue(newModel().library?.episodeQueueFor(first.input).orEmpty().isEmpty())
+    }
+
+    @Test fun watchingAnotherSeriesKeepsTheEarlierQueueAndItsBookmark() {
+        val storage = mutableMapOf<String, String>()
+        val direct = resolving { MediaResolution.Video(it, MediaFormat.MP4) }
+        fun openModel() = LinkViewModel(direct, direct, MediappLibrary(storage::get) { key, value ->
+            storage[key] = value
+        })
+        fun queue(series: String) = (1..2).map { number ->
+            CatalogEpisode(1, number, "Serie $series, episodio $number", "https://example.com/$series/$number.mp4".toHttpUrl())
+        }
+        val firstSeries = queue("a")
+        val secondSeries = queue("b")
+        val model = openModel()
+        model.openEpisodes(firstSeries)
+        val first = model.state.value
+        model.playbackStarted(first)
+        model.savePosition(first, 12_000, 30_000)
+        model.openEpisodes(secondSeries)
+        model.playbackStarted(model.state.value)
+
+        val reopened = openModel()
+        reopened.openSavedLink(first.input)
+        val resumed = reopened.state.value
+        assertEquals(firstSeries.first().title, resumed.title)
+        assertEquals(12_000L, reopened.resumePosition(resumed))
+        reopened.playbackCompleted(resumed)
+        assertEquals(firstSeries.last().videoUrl, reopened.state.value.video?.url)
+        val next = openModel()
+        assertEquals(firstSeries.last().videoUrl, next.library?.episodeQueueFor(first.input)?.first()?.videoUrl)
+        next.openEpisodes(firstSeries.drop(1))
+        next.playbackStarted(next.state.value)
+        next.playbackCompleted(next.state.value)
+        assertTrue(openModel().library?.episodeQueueFor(first.input).orEmpty().isEmpty())
+        assertEquals(secondSeries, openModel().library?.episodeQueueFor(secondSeries.first().videoUrl.toString()))
     }
 
     @Test fun aQueueWithATemporaryUrlIsNeverWrittenToTheLibrary() {

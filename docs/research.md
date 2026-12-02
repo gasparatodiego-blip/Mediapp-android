@@ -223,3 +223,7 @@ Quando il nome del file nell’URL indica MP4, WebM, HLS o DASH, Mediapp mostra 
 ### Timeout delle pagine successive di un JSON Feed
 
 Se una pagina successiva non risponde entro il budget del feed, Mediapp annulla la richiesta in attesa e mostra gli episodi delle pagine già lette. Se non ci sono risultati utilizzabili per l’operazione, Mediapp segnala il timeout. I limiti sul numero di pagine e sull’origine di `next_url` restano invariati. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
+
+### Ripresa di più serie dalla cronologia
+
+La libreria conserva le dieci code di episodi salvate più di recente, ciascuna associata all’URL da cui riprendere. Al passaggio fra episodi la cronologia precedente rimane utile fino all’avvio dell’episodio successivo. La coda singola delle versioni precedenti viene letta e mantenuta al primo aggiornamento del salvataggio. Le regole sui link persistibili, inclusa l’esclusione delle query, restano quelle della libreria. [SharedPreferences](https://developer.android.com/training/data-storage/shared-preferences)
