@@ -50,15 +50,11 @@
     <string name="home_save">Salva in libreria</string>
     <string name="home_unsave">Rimuovi dalla libreria</string>
     <string name="home_resume">Riprendi</string>
-    <string name="home_no_resume">Nessun video da riprendere.</string>
     <string name="home_resume_position">Riprendi da %1$d:%2$02d</string>
     <string name="home_tab_search">Cerca</string>
-    <string name="hub_welcome">Il tuo spazio video</string>
-    <string name="hub_welcome_body">Cerca nelle sorgenti configurate, apri un link o ritrova i video che hai salvato.</string>
     <string name="hub_paste">Incolla link</string>
     <string name="hub_recent">Ultimi video aperti</string>
     <string name="home_all_sources">Vedi tutte</string>
-    <string name="hub_quick">Azioni rapide</string>
     <string name="hub_configured">Sorgenti configurate</string>
     <string name="hub_providers">Provider di ricerca</string>
     <string name="hub_sort_title">Ordina per titolo</string>
@@ -72,6 +68,11 @@
     <string name="home_catalog_films">Film e video dalle sorgenti</string>
     <string name="home_catalog_series">Serie dalle sorgenti</string>
     <string name="home_catalog_archive">Cinema d’archivio · Internet Archive</string>
-    <string name="home_catalog_loading">Caricamento dei cataloghi…</string>
     <string name="home_catalog_empty">Nessun titolo dai cataloghi compatibili al momento.</string>
+    <string name="home_brand">Mediapp</string>
+    <string name="home_open_films">Corti d’autore</string>
+    <string name="home_feature_credit">Blender Foundation · CC BY 4.0</string>
+    <string name="home_view_details">Scheda</string>
+    <string name="home_browse_catalogs">Sfoglia i cataloghi</string>
+    <string name="home_sources_need_catalog_adapter">Manca un adattatore di catalogo per le sorgenti salvate.</string>
 </resources>

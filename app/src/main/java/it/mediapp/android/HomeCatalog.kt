@@ -1,33 +1,40 @@
 package it.mediapp.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import okhttp3.OkHttpClient
@@ -38,33 +45,35 @@ internal fun LazyListScope.homeCatalogItems(
     onRetry: () -> Unit,
     onSelect: (SearchResult) -> Unit,
 ) {
-    if (state.loading || state.results.isEmpty()) {
-        item(key = "home-catalog-status") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(if (state.loading) R.string.home_catalog_loading else R.string.home_catalog_empty),
-                    modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (!state.loading) TextButton(onClick = onRetry) {
-                    Text(stringResource(R.string.search_catalog_refresh))
-                }
-            }
-            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        return
-    }
-
     val (series, films) = state.results.partition { it.episodes.isNotEmpty() }
-    if (films.isNotEmpty()) item(key = "home-catalog-films") {
-        CatalogShelf(
-            if (state.publicArchive) R.string.home_catalog_archive else R.string.home_catalog_films,
-            films, artworkClient, onSelect,
-        )
+    if (!state.publicArchive && films.isNotEmpty()) item(key = "home-catalog-films") {
+        CatalogShelf(R.string.home_catalog_films, films, artworkClient, onSelect)
     }
     if (series.isNotEmpty()) item(key = "home-catalog-series") {
         CatalogShelf(R.string.home_catalog_series, series, artworkClient, onSelect)
+    }
+    item(key = "home-open-films") {
+        CatalogShelf(
+            R.string.home_open_films,
+            if (state.results.isNotEmpty() && !state.publicArchive) homeOpenFilms else homeOpenFilms.drop(1),
+            artworkClient, onSelect,
+        )
+    }
+    if (state.publicArchive && films.isNotEmpty()) item(key = "home-catalog-archive") {
+        CatalogShelf(R.string.home_catalog_archive, films, artworkClient, onSelect)
+    }
+    if (!state.loading && state.results.isEmpty()) item(key = "home-catalog-status") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.home_catalog_empty),
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.search_catalog_refresh))
+            }
+        }
     }
 }
 
@@ -87,33 +96,150 @@ private fun CatalogShelf(
                     modifier = Modifier.width(116.dp).testTag("home-poster:${result.pageUrl}"),
                     onClick = { onSelect(result) },
                 ) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.nav_library), contentDescription = null)
-                            val poster = result.posterUrl
-                            if (artworkClient != null && poster != null) {
-                                CatalogPoster(artworkClient, poster, Modifier.fillMaxSize(), ContentScale.Crop)
+                    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
+                        CinemaBackdrop(result, artworkClient)
+                        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                            Text(
+                                result.title,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            result.year?.let {
+                                Text(it.toString(), color = CinemaCaption, style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                    }
-                    Column(Modifier.padding(9.dp)) {
-                        Text(
-                            result.title,
-                            minLines = 2,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            result.year?.toString() ?: result.pageUrl.host,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
         }
     }
+}
+
+private val CinemaCaption = Color(0xFFD8D4E5)
+private val CinemaShade = Color(0xFF100D1A)
+
+@Composable
+internal fun CinemaFeature(
+    result: SearchResult,
+    artworkClient: OkHttpClient?,
+    onShowDetails: () -> Unit,
+    onPlay: (() -> Unit)?,
+) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 236.dp).clip(RoundedCornerShape(24.dp)).testTag("home_hero"),
+    ) {
+        CinemaBackdrop(result, artworkClient)
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            val isCurated = result in homeOpenFilms
+            val caption = if (isCurated) stringResource(R.string.home_feature_credit) else result.pageUrl.host
+            Text(caption, color = CinemaCaption, style = MaterialTheme.typography.labelMedium)
+            Text(
+                result.title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onPlay != null) {
+                    Button(onClick = onPlay) { Text(stringResource(R.string.search_catalog_play)) }
+                    TextButton(onClick = onShowDetails, modifier = Modifier.testTag("home_hero_details")) {
+                        Text(stringResource(R.string.home_view_details), color = Color.White)
+                    }
+                } else {
+                    Button(onClick = onShowDetails, modifier = Modifier.testTag("home_hero_details")) {
+                        Text(stringResource(R.string.home_view_details))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CinemaLibraryShelf(
+    title: Int,
+    entries: List<LibraryEntry>,
+    artworkByUrl: Map<String, SearchResult>,
+    artworkClient: OkHttpClient?,
+    onBrowse: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            TextButton(onClick = onBrowse) { Text(stringResource(R.string.home_see_all)) }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(entries, key = LibraryEntry::url) { entry ->
+                val result = artworkByUrl[entry.url]
+                Card(
+                    modifier = Modifier.width(206.dp).testTag("home-library:${entry.url}"),
+                    shape = RoundedCornerShape(16.dp),
+                    onClick = { onOpen(entry.url) },
+                ) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 108.dp)) {
+                        CinemaBackdrop(result, artworkClient)
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                result?.title ?: featuredMediaLabel(entry).title,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (entry.positionMs > 0) {
+                                val seconds = entry.positionMs / 1_000
+                                Text(
+                                    stringResource(R.string.home_resume_position, seconds / 60, seconds % 60),
+                                    color = CinemaCaption,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                if (entry.durationMs > entry.positionMs) {
+                                    LinearProgressIndicator(
+                                        progress = { entry.positionMs.toFloat() / entry.durationMs },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.CinemaBackdrop(result: SearchResult?, artworkClient: OkHttpClient?) {
+    Box(
+        Modifier.matchParentSize().background(
+            Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, CinemaShade)),
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(R.drawable.nav_library), contentDescription = null, tint = CinemaCaption)
+        val poster = result?.posterUrl
+        if (artworkClient != null && poster != null) {
+            CatalogPoster(artworkClient, poster, Modifier.matchParentSize(), ContentScale.Crop)
+        }
+    }
+    Box(
+        Modifier.matchParentSize().background(
+            Brush.verticalGradient(0f to Color.Transparent, 0.4f to Color(0x30100D1A), 1f to CinemaShade),
+        ),
+    )
 }

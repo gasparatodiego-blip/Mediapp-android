@@ -169,3 +169,7 @@ Le immagini nelle schermate di riferimento Veezie illustrano la navigazione oriz
 ### Aggiunta delle sorgenti
 
 Il modulo Sorgenti usa un solo pulsante **Aggiungi**. Il controllo riusa il client HTTPS e legge un massimo di 64 KB di testo dalla stessa origine. Una lista riconosciuta viene importata in blocco. Pagine web, feed, video, playlist M3U e sorgenti generiche momentaneamente irraggiungibili si possono salvare con il loro indirizzo. I link Pastebin raw mostrano un errore se il testo della lista manca o non contiene URL validi. [Pulsanti Compose](https://developer.android.com/develop/ui/compose/components/button)
+
+### Home orientata ai contenuti
+
+La Home dà precedenza ai film e alle serie delle sorgenti configurate riconosciute. Mostra una scheda in evidenza, una riga di ripresa solo quando ci sono visioni da riprendere e le copertine dei cataloghi. I siti senza un adattatore di catalogo restano nella scheda Sorgenti. I sei corti della selezione di prova riusano Wikimedia Commons, il controllo di licenza esistente e il resolver Media3 con la variante leggera quando disponibile. Le immagini sono fotogrammi ospitati da Commons, ritagliati solo in impaginazione. I dettagli riportano attribuzione CC BY 4.0 e collegamento alla pagina del file. La selezione è editoriale e statica. [Collezione Blender su Commons](https://commons.wikimedia.org/wiki/Category:Blender_movies) · [Spring e licenza](https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm)
