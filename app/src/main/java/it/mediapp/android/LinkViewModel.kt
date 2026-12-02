@@ -71,6 +71,11 @@ internal class LinkViewModel(
         analyze()
     }
 
+    fun openSavedLink(input: String) {
+        val episodes = library?.episodeQueueFor(input).orEmpty()
+        if (episodes.isEmpty()) openLink(input) else openEpisodes(episodes)
+    }
+
     fun openCatalogLink(input: String) {
         edit(input)
         catalogItem = true
@@ -209,6 +214,7 @@ internal class LinkViewModel(
         val source = playback.playbackSource ?: return
         if (mutableState.value !== playback) return
         store.record(playback.libraryUrl, playback.title, PlaybackBookmarkKey(source, video.format).storageKey())
+        if (episodeQueue.isNotEmpty()) store.saveEpisodeQueue(episodeQueue)
     }
 
     fun resumePosition(playback: LinkState): Long {
@@ -246,8 +252,14 @@ internal class LinkViewModel(
         if (mutableState.value.video === video) {
             val key = PlaybackBookmarkKey(source, video.format)
             resumePositions.remove(key)
+            val remainingEpisodes = episodeQueue.drop(1)
+            if (episodeQueue.isNotEmpty() && library != null &&
+                library.episodeQueueFor(playback.libraryUrl).isNotEmpty()
+            ) {
+                library.saveEpisodeQueue(remainingEpisodes, playback.libraryUrl)
+            }
             library?.updateResume(playback.libraryUrl, key.storageKey(), 0)
-            if (episodeQueue.size > 1) openEpisodes(episodeQueue.drop(1))
+            if (remainingEpisodes.isNotEmpty()) openEpisodes(remainingEpisodes)
         }
     }
 
