@@ -70,8 +70,10 @@
     <string name="home_brand">Mediapp</string>
     <string name="home_discover">Esplora</string>
     <string name="platform_discover">Esplora per piattaforma</string>
-    <string name="platform_setup_hint">Collega TMDB per vedere i titoli disponibili in Italia.</string>
-    <string name="platform_empty">Nessun titolo trovato su %1$s in Italia.</string>
+    <string name="platform_setup_hint">Collega TMDB per classificare automaticamente i titoli delle tue sorgenti in Italia. Puoi anche assegnare una categoria dalla scheda del titolo.</string>
+    <string name="platform_empty">Nessun titolo delle tue sorgenti in questa categoria.</string>
+    <string name="platform_checking">Verifica dei titoli delle tue sorgenti…</string>
+    <string name="platform_manual_title">Aggiungi alle tue categorie</string>
     <string name="home_catalog_count">%1$d di %2$d sorgenti con titoli</string>
     <string name="home_catalog_all">Tutte</string>
     <string name="home_catalog_add_source">Aggiungi o attiva una sorgente per vedere il suo catalogo.</string>

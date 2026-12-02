@@ -23,6 +23,10 @@ internal class CatalogMetadataSession(context: Context, val artworkClient: OkHtt
     val tmdb = TmdbCatalog(artworkClient)
     var token by mutableStateOf(readToken())
         private set
+    var matchRevision by mutableStateOf(0)
+        private set
+    var platformRevision by mutableStateOf(0)
+        private set
 
     fun saveToken(value: String): Boolean {
         val input = value.trim()
@@ -49,6 +53,19 @@ internal class CatalogMetadataSession(context: Context, val artworkClient: OkHtt
 
     fun saveMatch(result: SearchResult, identity: TmdbIdentity) {
         settings.edit().putString("match:${result.pageUrl}", "${identity.kind.path}:${identity.id}").apply()
+        matchRevision += 1
+    }
+
+    fun pinnedPlatforms(result: SearchResult): Set<StreamingPlatform> {
+        val pinned = settings.getStringSet("platforms:${result.pageUrl}", null).orEmpty()
+        return StreamingPlatform.entries.filterTo(mutableSetOf()) { it.name in pinned }
+    }
+
+    fun togglePinnedPlatform(result: SearchResult, platform: StreamingPlatform) {
+        val pinned = pinnedPlatforms(result)
+        val updated = if (platform in pinned) pinned - platform else pinned + platform
+        settings.edit().putStringSet("platforms:${result.pageUrl}", updated.mapTo(mutableSetOf()) { it.name }).apply()
+        platformRevision += 1
     }
 
     fun reviewFor(result: SearchResult): PersonalTitleReview {

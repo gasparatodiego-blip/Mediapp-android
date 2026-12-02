@@ -290,6 +290,7 @@ internal fun CatalogDetailsDialog(
                     }
                 }
                 metadata?.let {
+                    PinnedPlatformChoices(result, it)
                     TmdbDetailsPanel(result, it, openReference)
                     PersonalReviewPanel(result, it)
                 }
