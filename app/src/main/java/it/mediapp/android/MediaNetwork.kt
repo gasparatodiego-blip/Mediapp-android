@@ -77,11 +77,16 @@ internal object MediaUrlPolicy {
 
 internal class BlockedMediaRequest : IOException()
 
+internal data class FixedRedirectOrigin(val url: HttpUrl)
+
 internal class MediaRedirects : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()
+        val fixedOrigin = request.tag(FixedRedirectOrigin::class.java)?.url
         repeat(MAX_REDIRECTS + 1) { hop ->
-            if (!MediaUrlPolicy.allows(request.url)) throw BlockedMediaRequest()
+            if (!MediaUrlPolicy.allows(request.url) ||
+                fixedOrigin != null && !MediaUrlPolicy.sameOrigin(fixedOrigin, request.url)
+            ) throw BlockedMediaRequest()
             val response = chain.proceed(request)
             if (response.code !in REDIRECT_CODES) return response
             val location = response.header("Location")

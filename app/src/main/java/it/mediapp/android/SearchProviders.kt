@@ -48,12 +48,9 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
         }
 
     private suspend fun readFeed(source: HttpUrl): List<SearchResult> {
-        val feed = client.getSearchJson(source)
-        if (feed.stringValue("version") !in VIDEO_FEED_VERSIONS) throw SearchIncompatibleException()
-        val items = feed.arrayValue("items") ?: throw SearchIncompatibleException()
         val results = linkedMapOf<HttpUrl, SearchResult>()
         val episodesBySeries = mutableMapOf<HttpUrl, MutableList<CatalogEpisode>>()
-        items.take(MAX_FEED_ITEMS).forEach { element ->
+        readFeedItems(source).forEach { element ->
             val item = element.asObject() ?: return@forEach
             val title = sanitizeWebPageTitle(item.stringValue("title")) ?: return@forEach
             val video = item.arrayValue("attachments")?.firstNotNullOfOrNull { attachment ->
@@ -83,6 +80,32 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
         }
     }
 
+    private suspend fun readFeedItems(source: HttpUrl): List<JsonElement> {
+        val visited = mutableSetOf<HttpUrl>()
+        val items = mutableListOf<JsonElement>()
+        var page = source
+        repeat(MAX_FEED_PAGES) { index ->
+            if (items.size >= MAX_FEED_ITEMS || !visited.add(page)) return items
+            val response: SearchJsonPage
+            val pageItems: JsonArray
+            try {
+                response = client.getSearchJsonPage(page, FixedRedirectOrigin(source))
+                if (response.json.stringValue("version") !in VIDEO_FEED_VERSIONS) throw SearchIncompatibleException()
+                pageItems = response.json.arrayValue("items") ?: throw SearchIncompatibleException()
+            } catch (error: IOException) {
+                if (index == 0) throw error
+                return items
+            }
+            if (response.url != page && !visited.add(response.url)) return items
+            items.addAll(pageItems.take(MAX_FEED_ITEMS - items.size))
+            val next = response.json.stringValue("next_url") ?: return items
+            val continuation = MediaUrlPolicy.resolveReference(response.url, next) ?: return items
+            if (!MediaUrlPolicy.sameOrigin(source, continuation)) return items
+            page = continuation
+        }
+        return items
+    }
+
     private fun JsonObject.toFeedResult(title: String, page: HttpUrl): SearchResult = SearchResult(
         title = title,
         pageUrl = page,
@@ -92,6 +115,7 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
 }
 
 private const val MAX_FEED_ITEMS = 120
+private const val MAX_FEED_PAGES = 3
 private val VIDEO_FEED_VERSIONS = setOf("https://jsonfeed.org/version/1", "https://jsonfeed.org/version/1.1")
 private val VIDEO_FEED_MIME_TYPES = setOf(
     "video/mp4", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
@@ -273,10 +297,18 @@ private fun JsonObject.hasArchiveFreeLicense(): Boolean {
         license.username.isEmpty() && license.password.isEmpty() && archiveFreeLicensePath.matches(license.encodedPath)
 }
 
-private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = suspendCancellableCoroutine { continuation ->
+private data class SearchJsonPage(val url: HttpUrl, val json: JsonObject)
+
+private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = getSearchJsonPage(url).json
+
+private suspend fun OkHttpClient.getSearchJsonPage(
+    url: HttpUrl,
+    fixedOrigin: FixedRedirectOrigin? = null,
+): SearchJsonPage = suspendCancellableCoroutine { continuation ->
     val request = Request.Builder().url(url)
         .header("Accept", "application/json, application/feed+json")
         .header("User-Agent", API_USER_AGENT)
+        .tag(FixedRedirectOrigin::class.java, fixedOrigin)
         .build()
     val call = newCall(request)
     continuation.invokeOnCancellation { call.cancel() }
@@ -287,7 +319,7 @@ private suspend fun OkHttpClient.getSearchJson(url: HttpUrl): JsonObject = suspe
 
         override fun onResponse(call: Call, response: Response) {
             val result = try {
-                response.use { it.readSearchJson(url) }
+                response.use { SearchJsonPage(it.request.url, it.readSearchJson(url)) }
             } catch (e: IOException) {
                 continuation.resumeWithException(e)
                 return
