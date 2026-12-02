@@ -86,6 +86,7 @@ internal fun HomeScreen(
     onOpenLink: (String) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
     onAddSource: (String) -> Boolean,
+    onSubmitSource: suspend (String) -> SourceAddResult,
     onRemoveSource: (String) -> Unit,
     scanResults: List<SourceScanResult>,
     scanning: Boolean,
@@ -104,7 +105,6 @@ internal fun HomeScreen(
     onPlayDeclaredVideo: (SearchResult) -> Unit = { onOpenLink(it.pageUrl.toString()) },
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
     onOpenSavedLink: (String) -> Unit = onOpenLink,
-    onImportSources: (suspend (String) -> SourceImportResult)? = null,
     homeCatalog: HomeCatalogState = HomeCatalogState(loading = false),
     onRefreshHomeCatalog: () -> Unit = {},
 ) {
@@ -114,11 +114,9 @@ internal fun HomeScreen(
     var pendingSourceRemoval by rememberSaveable { mutableStateOf<String?>(null) }
     var remoteQuery by rememberSaveable { mutableStateOf(searchState.query) }
     var sourceInput by rememberSaveable { mutableStateOf("") }
-    var sourceError by remember { mutableStateOf(false) }
-    var sourceAdded by remember { mutableStateOf(false) }
-    var importingSources by remember { mutableStateOf(false) }
-    var importResult by remember { mutableStateOf<SourceImportResult?>(null) }
-    val importScope = rememberCoroutineScope()
+    var addingSource by remember { mutableStateOf(false) }
+    var sourceResult by remember { mutableStateOf<SourceAddResult?>(null) }
+    val sourceScope = rememberCoroutineScope()
     val destinationState = rememberSaveableStateHolder()
     val clipboard = LocalClipboard.current.nativeClipboard
     val focus = LocalFocusManager.current
@@ -152,15 +150,21 @@ internal fun HomeScreen(
         changeTab(HomeTab.Search)
         if (canSubmitFromHome) submitSearch()
     }
-    val addSource = {
-        importResult = null
-        sourceAdded = onAddSource(sourceInput.trim())
-        if (sourceAdded) {
-            sourceInput = ""
-            sourceError = false
+    val addSource: () -> Unit = {
+        val input = sourceInput.trim()
+        if (input.isNotEmpty() && !addingSource) {
             focus.clearFocus()
-        } else {
-            sourceError = true
+            sourceResult = null
+            addingSource = true
+            sourceScope.launch {
+                try {
+                    val result = onSubmitSource(input)
+                    if (result is SourceAddResult.Saved && result.counts.added > 0) sourceInput = ""
+                    sourceResult = result
+                } finally {
+                    addingSource = false
+                }
+            }
         }
     }
 
@@ -328,65 +332,31 @@ internal fun HomeScreen(
                                     value = sourceInput,
                                     onValueChange = {
                                         sourceInput = it
-                                        sourceError = false
-                                        sourceAdded = false
-                                        importResult = null
+                                        sourceResult = null
                                     },
                                     label = { Text(stringResource(R.string.home_source_url)) },
                                     modifier = Modifier.fillMaxWidth(),
-                                    enabled = !importingSources,
+                                    enabled = !addingSource,
                                     singleLine = true,
-                                    isError = sourceError,
-                                    supportingText = if (sourceError) {
-                                        { Text(stringResource(R.string.home_source_invalid)) }
-                                    } else {
-                                        null
-                                    },
+                                    isError = sourceResult == SourceAddResult.InvalidUrl,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { addSource() }),
                                 )
                             }
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    OutlinedButton(onClick = addSource, enabled = !importingSources,
-                                        modifier = Modifier.fillMaxWidth()) {
-                                        Text(stringResource(R.string.home_add_source))
+                                    Button(
+                                        onClick = addSource,
+                                        enabled = sourceInput.isNotBlank() && !addingSource,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(stringResource(R.string.home_submit_source))
                                     }
-                                    onImportSources?.let { importList ->
-                                        OutlinedButton(
-                                            enabled = !importingSources && sourceInput.isNotBlank(),
-                                            modifier = Modifier.fillMaxWidth(),
-                                            onClick = {
-                                                val input = sourceInput.trim()
-                                                focus.clearFocus()
-                                                sourceAdded = false
-                                                sourceError = false
-                                                importResult = null
-                                                importingSources = true
-                                                importScope.launch {
-                                                    try {
-                                                        val result = importList(input)
-                                                        if (result is SourceImportResult.Imported && result.result.added > 0) {
-                                                            sourceInput = ""
-                                                        }
-                                                        importResult = result
-                                                    } finally {
-                                                        importingSources = false
-                                                    }
-                                                }
-                                            },
-                                        ) { Text(stringResource(R.string.home_import_sources)) }
-                                    }
-                                    if (importingSources) {
-                                        Text(stringResource(R.string.home_import_sources_loading))
+                                    if (addingSource) {
+                                        Text(stringResource(R.string.home_source_adding))
                                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                     }
-                                    importResult?.let { result ->
-                                        Text(sourceImportMessage(result))
-                                    }
-                                    if (sourceAdded) {
-                                        Text(stringResource(R.string.home_source_added), color = MaterialTheme.colorScheme.primary)
-                                    }
+                                    sourceResult?.let { Text(sourceAddMessage(it)) }
                                 }
                             }
                             item {
@@ -531,12 +501,17 @@ internal fun HomeScreen(
 }
 
 @Composable
-private fun sourceImportMessage(result: SourceImportResult): String = when (result) {
-    SourceImportResult.InvalidUrl -> stringResource(R.string.home_import_sources_invalid_url)
-    SourceImportResult.InvalidList -> stringResource(R.string.home_import_sources_invalid_list)
-    SourceImportResult.Unavailable -> stringResource(R.string.home_import_sources_unavailable)
-    is SourceImportResult.Imported -> with(result.result) {
-        stringResource(R.string.home_import_sources_result, added, duplicate, invalid, overLimit)
+private fun sourceAddMessage(result: SourceAddResult): String = when (result) {
+    SourceAddResult.InvalidUrl -> stringResource(R.string.home_source_invalid)
+    SourceAddResult.InvalidList -> stringResource(R.string.home_import_sources_invalid_list)
+    SourceAddResult.ListUnavailable -> stringResource(R.string.home_import_sources_unavailable)
+    is SourceAddResult.Saved -> with(result.counts) {
+        when {
+            result.isList -> stringResource(R.string.home_import_sources_result, added, duplicate, invalid, overLimit)
+            duplicate > 0 -> stringResource(R.string.home_source_duplicate)
+            overLimit > 0 -> stringResource(R.string.home_source_capacity, MAX_SAVED_SOURCES)
+            else -> stringResource(R.string.home_source_added)
+        }
     }
 }
 

@@ -38,6 +38,7 @@ class RemoteSearchUiTest {
                 onOpenLink = { opened = it },
                 onToggleFavorite = store::toggleFavorite,
                 onAddSource = { false },
+                onSubmitSource = { SourceAddResult.InvalidUrl },
                 onRemoveSource = {},
                 scanResults = emptyList(),
                 scanning = false,

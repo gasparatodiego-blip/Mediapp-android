@@ -210,9 +210,9 @@ internal fun MediappScreen(
                                 }
                             }
                         },
-                        onImportSources = { url ->
-                            sourceImporter.importList(url, library).also { result ->
-                                if (result is SourceImportResult.Imported && result.result.added > 0) {
+                        onSubmitSource = { url ->
+                            sourceImporter.addFromUrl(url, library).also { result ->
+                                if (result is SourceAddResult.Saved && result.counts.added > 0) {
                                     scanRequested = false
                                     searchModel.resetResults()
                                 }
