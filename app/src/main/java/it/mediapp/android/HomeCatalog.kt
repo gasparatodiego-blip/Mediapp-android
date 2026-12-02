@@ -184,28 +184,41 @@ internal fun CatalogShelf(
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(results, key = { it.pageUrl.toString() }) { result ->
-                Card(
-                    modifier = Modifier.width(114.dp).testTag(
+                CatalogPosterTile(
+                    result, artworkClient, { onSelect(result) },
+                    Modifier.width(114.dp).testTag(
                         if (onBrowse == null) "home-collection:${result.pageUrl}" else "home-poster:${result.pageUrl}",
                     ),
-                    shape = RoundedCornerShape(16.dp),
-                    onClick = { onSelect(result) },
-                ) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
-                        CinemaBackdrop(result, artworkClient)
-                        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
-                            Text(
-                                result.title,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            result.year?.let {
-                                Text(it.toString(), color = CinemaCaption, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CatalogPosterTile(
+    result: SearchResult,
+    artworkClient: OkHttpClient?,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        onClick = onSelect,
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+            CinemaBackdrop(result, artworkClient)
+            Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                Text(
+                    result.title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                result.year?.let {
+                    Text(it.toString(), color = CinemaCaption, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

@@ -4,6 +4,10 @@ import androidx.activity.ComponentActivity
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,13 +47,24 @@ class PlatformDiscoveryTest {
         var selected: SearchResult? = null
         try {
             compose.setContent {
-                MaterialTheme { PlatformDiscovery(session, {}, listOf(film, episode), false) { selected = it } }
+                MaterialTheme {
+                    var platform by remember { mutableStateOf<StreamingPlatform?>(null) }
+                    val category = platform
+                    if (category == null) PlatformTiles { platform = it }
+                    else PlatformCatalogPage(
+                        session, category, listOf(film, episode), false, {},
+                        onSelect = { selected = it }, onBack = { platform = null }, onSetup = {},
+                    )
+                }
             }
             compose.onNodeWithTag("streaming-platform:Netflix").performClick()
+            compose.onNodeWithTag("platform-catalog-grid").assertIsDisplayed()
             awaitTitle(film.title)
             compose.onNodeWithText(film.title).performClick()
             compose.runOnIdle { assertEquals(film, selected) }
+            compose.onNodeWithText(compose.activity.getString(R.string.platform_back)).performClick()
             compose.onNodeWithTag("streaming-platform:PrimeVideo").performClick()
+            compose.onNodeWithText(compose.activity.getString(R.string.tmdb_series)).performClick()
             awaitTitle(episode.title)
             compose.onNodeWithText(film.title).assertDoesNotExist()
         } finally {
@@ -64,9 +79,11 @@ class PlatformDiscoveryTest {
         session.togglePinnedPlatform(film, StreamingPlatform.Netflix)
         try {
             compose.setContent {
-                MaterialTheme { PlatformDiscovery(session, { error("Configurazione aperta") }, listOf(film), false, {}) }
+                MaterialTheme {
+                    PlatformCatalogPage(session, StreamingPlatform.Netflix, listOf(film), false, {}, {}, {},
+                        onSetup = { error("Configurazione aperta") })
+                }
             }
-            compose.onNodeWithTag("streaming-platform:Netflix").performClick()
             awaitTitle(film.title)
         } finally {
             session.togglePinnedPlatform(film, StreamingPlatform.Netflix)
