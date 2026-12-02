@@ -94,10 +94,10 @@ class CatalogJourneyTest {
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
     }
 
-    @Test fun analyzesACommonsLinkFromSourcesAndPlaysWithoutAnHtmlProbe() {
+    @Test fun choosesAndPlaysTheLightweightCommonsVariantFromSources() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        val client = fixtureClient()
+        val client = fixtureClient(includeCommonsVariant = true)
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
         val providers = publicSearchProviders(client)
@@ -113,8 +113,12 @@ class CatalogJourneyTest {
         compose.onNode(field).performTextInput(COMMONS_PAGE)
         content.performScrollToNode(hasText(label(R.string.analyze)))
         compose.onNodeWithText(label(R.string.analyze)).performClick()
+        compose.onNodeWithText(label(R.string.source_quality_original)).assertExists()
+        val lightLabel = compose.activity.getString(R.string.source_quality_light, 240)
+        compose.onNodeWithText(lightLabel).performClick()
         awaitPlayback(link, COMMONS_TITLE)
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
+        assertEquals(COMMONS_VARIANT_PATH, link.state.value.playbackSource?.encodedPath)
     }
 
     @Test fun browsesAFeedResumesTheQueueAndPlaysTheNextEpisode() {
@@ -315,17 +319,22 @@ class CatalogJourneyTest {
         private const val QA_TAG = "MediappCatalogQA"
         private const val MILESTONE_TIMEOUT_MS = 45_000L
 
-        fun fixtureClient(): OkHttpClient {
+        fun fixtureClient(includeCommonsVariant: Boolean = false): OkHttpClient {
             val assets = InstrumentationRegistry.getInstrumentation().context.assets
             val media = assets.open("player-tracks.mp4").use { it.readBytes() }
             val webm = assets.open("commons-test-pattern.webm").use { it.readBytes() }
+            val commons = if (includeCommonsVariant) {
+                COMMONS_JSON.replace("\"imageinfo\":", "\"videoinfo\":$COMMONS_VIDEO_INFO,\"imageinfo\":")
+            } else {
+                COMMONS_JSON
+            }
             return OkHttpClient.Builder().addInterceptor { chain ->
                 val request = chain.request()
                 val url = request.url
                 val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
                 val body = when (url.encodedPath) {
                     "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
-                    "/w/api.php" -> COMMONS_JSON.toResponseBody("application/json".toMediaType())
+                    "/w/api.php" -> commons.toResponseBody("application/json".toMediaType())
                     "/services/img/phase6-film" -> {
                         response.code(404)
                         "".toResponseBody("text/plain".toMediaType())
@@ -334,8 +343,9 @@ class CatalogJourneyTest {
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
-                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4", COMMONS_UPLOAD_PATH -> {
-                        val isWebm = url.encodedPath == COMMONS_UPLOAD_PATH
+                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4",
+                    COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {
+                        val isWebm = url.encodedPath in setOf(COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
                         val bytes = if (isWebm) webm else media
                         val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
                         if (first != null) {
@@ -375,6 +385,12 @@ class CatalogJourneyTest {
         private const val COMMONS_TITLE = "Altra ripresa.webm"
         private const val COMMONS_PAGE = "https://commons.wikimedia.org/wiki/File:Altra_ripresa.webm"
         private const val COMMONS_UPLOAD_PATH = "/wikipedia/commons/a/ab/Altra_ripresa.webm"
+        private const val COMMONS_VARIANT_PATH =
+            "/wikipedia/commons/transcoded/a/ab/Altra_ripresa.webm/Altra_ripresa.webm.240p.vp9.webm"
+        private const val COMMONS_VIDEO_INFO = """[{"derivatives":[{
+            "src":"https://upload.wikimedia.org$COMMONS_VARIANT_PATH","type":"video/webm",
+            "transcodekey":"240p.vp9.webm","height":240,"width":136
+        }]}]"""
         const val COMMONS_JSON = """
           {"query":{"pages":[{"ns":6,"index":1,"title":"File:$COMMONS_TITLE",
             "canonicalurl":"$COMMONS_PAGE",

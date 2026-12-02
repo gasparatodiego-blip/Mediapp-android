@@ -28,6 +28,7 @@ private val commonsOrigin = "https://commons.wikimedia.org/".toHttpUrl()
 private val commonsUploadOrigin = "https://upload.wikimedia.org/".toHttpUrl()
 private val commonsNativeVideoTypes = setOf("video/mp4", "video/webm")
 private val commonsNativeVideoExtensions = setOf("mp4", "webm")
+private const val COMMONS_UPLOAD_PATH = "/wikipedia/commons/"
 private val archiveOrigin = "https://archive.org/".toHttpUrl()
 private const val MAX_API_RESPONSE_BYTES = 256L * 1024
 private const val API_USER_AGENT = "Mediapp/0.1 (Android; https://github.com/gasparatodiego-blip/Mediapp-android)"
@@ -140,8 +141,9 @@ private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogP
             .addPathSegments("w/api.php")
             .addQueryParameter("action", "query")
             .addQueryParameter("titles", title)
-            .addQueryParameter("prop", "imageinfo|info")
+            .addQueryParameter("prop", "imageinfo|info|videoinfo")
             .addQueryParameter("iiprop", "url|mime|extmetadata")
+            .addQueryParameter("viprop", "derivatives")
             .addQueryParameter("iiextmetadatafilter", "LicenseShortName|Restrictions")
             .addQueryParameter("iiextmetadatalanguage", "en")
             .addQueryParameter("inprop", "url")
@@ -167,9 +169,37 @@ private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogP
         if (!image.hasPublicCommonsLicense()) return MediaResolution.AccessDenied
         if (image.stringValue("mime") !in commonsNativeVideoTypes) return MediaResolution.IncompatibleFormat
         val file = image.stringValue("url")?.let(MediaUrlPolicy::parse)?.takeIf {
-            MediaUrlPolicy.sameOrigin(commonsUploadOrigin, it) && it.encodedPath.startsWith("/wikipedia/commons/")
+            MediaUrlPolicy.sameOrigin(commonsUploadOrigin, it) && it.encodedPath.startsWith(COMMONS_UPLOAD_PATH)
         } ?: return MediaResolution.Unsupported
-        return MediaResolution.Candidates(listOf(file), sanitizeWebPageTitle(title.removePrefix("File:")))
+        val displayTitle = sanitizeWebPageTitle(title.removePrefix("File:"))
+        val (lightUrl, height) = lightWebmVariant(item, file)
+            ?: return MediaResolution.Candidates(listOf(file), displayTitle)
+        return MediaResolution.Candidates(
+            listOf(lightUrl, file),
+            displayTitle,
+            mapOf(lightUrl to VideoQuality.Resolution(height), file to VideoQuality.Original),
+        )
+    }
+
+    private fun lightWebmVariant(item: JsonObject, original: HttpUrl): Pair<HttpUrl, Int>? {
+        val info = item.arrayValue("videoinfo")?.firstOrNull()?.asObject() ?: return null
+        val derivatives = info.arrayValue("derivatives") ?: return null
+        val relative = original.encodedPath.removePrefix(COMMONS_UPLOAD_PATH)
+        val originalName = relative.substringAfterLast('/')
+        return derivatives.asSequence().mapNotNull { entry ->
+            val variant = entry.asObject() ?: return@mapNotNull null
+            val height = variant["height"]?.asJsonInteger()?.takeIf { it in 1..480 } ?: return@mapNotNull null
+            val width = variant["width"]?.asJsonInteger()?.takeIf { it in 1..854 } ?: return@mapNotNull null
+            val key = variant.stringValue("transcodekey")
+            if (key != "${height}p.vp9.webm" && key != "${height}p.vp8.webm") return@mapNotNull null
+            if (variant.stringValue("type")?.substringBefore(';')?.trim() != "video/webm") return@mapNotNull null
+            val url = variant.stringValue("src")?.let(MediaUrlPolicy::parse) ?: return@mapNotNull null
+            val expectedPath = "${COMMONS_UPLOAD_PATH}transcoded/$relative/$originalName.$key"
+            if (!MediaUrlPolicy.sameOrigin(commonsUploadOrigin, url) || url.encodedPath != expectedPath) {
+                return@mapNotNull null
+            }
+            Triple(url, height, width)
+        }.minWithOrNull(compareBy({ it.second }, { it.third }))?.let { it.first to it.second }
     }
 
     override suspend fun search(source: HttpUrl, query: String): List<SearchResult> {
