@@ -67,12 +67,12 @@
     <string name="hub_last_viewed">Ultima visione: %1$s</string>
     <string name="home_catalog_films">Film e video dalle sorgenti</string>
     <string name="home_catalog_series">Serie dalle sorgenti</string>
-    <string name="home_catalog_archive">Cinema d’archivio · Internet Archive</string>
-    <string name="home_catalog_empty">Nessun titolo dai cataloghi compatibili al momento.</string>
+    <string name="home_catalog_empty">Nessun titolo dalle tue sorgenti attive.</string>
     <string name="home_brand">Mediapp</string>
-    <string name="home_open_films">Corti d’autore</string>
-    <string name="home_feature_credit">Blender Foundation · CC BY 4.0</string>
     <string name="home_view_details">Scheda</string>
     <string name="home_browse_catalogs">Sfoglia i cataloghi</string>
-    <string name="home_sources_need_catalog_adapter">Manca un adattatore di catalogo per le sorgenti salvate.</string>
+    <string name="home_catalog_add_source">Aggiungi o attiva una sorgente per vedere il suo catalogo.</string>
+    <string name="home_catalog_loading">Caricamento delle tue sorgenti…</string>
+    <string name="home_catalog_source_empty">Il catalogo non ha restituito titoli.</string>
+    <string name="home_catalog_source_unsupported">Manca un adattatore di catalogo per questa sorgente.</string>
 </resources>
