@@ -95,6 +95,55 @@ class LinkViewModelTest {
         assertEquals(episodes.map(CatalogEpisode::videoUrl), requested)
     }
 
+    @Test fun reopeningAnEpisodeFromTheLibraryRestoresItsQueueAndPosition() {
+        val storage = mutableMapOf<String, String>()
+        val episodes = listOf(
+            CatalogEpisode(1, 2, "Prima puntata", "https://example.com/episode-1.mp4".toHttpUrl()),
+            CatalogEpisode(2, 1, "Seconda puntata", "https://example.com/episode-2.mp4".toHttpUrl()),
+        )
+        val direct = resolving { MediaResolution.Video(it, MediaFormat.MP4) }
+        val pageResolver = resolving { error("Resuming a queued episode must use the direct probe") }
+        fun newModel() = LinkViewModel(pageResolver, direct, MediappLibrary(storage::get) { key, value ->
+            storage[key] = value
+        })
+        val original = newModel()
+        original.openEpisodes(episodes)
+        val first = original.state.value
+        original.playbackStarted(first)
+        original.savePosition(first, 12_000, 28_000)
+
+        val reopened = newModel()
+        reopened.openSavedLink(episodes.first().videoUrl.toString())
+        val resumed = reopened.state.value
+        assertEquals(12_000L, reopened.resumePosition(resumed))
+        reopened.playbackCompleted(resumed)
+        val next = reopened.state.value
+        assertEquals(episodes.last().videoUrl, next.video?.url)
+        assertEquals("Seconda puntata", next.title)
+        val restartedDuringTransition = newModel()
+        restartedDuringTransition.openSavedLink(episodes.first().videoUrl.toString())
+        val continued = restartedDuringTransition.state.value
+        assertEquals(next.video?.url, continued.video?.url)
+        restartedDuringTransition.playbackStarted(continued)
+        restartedDuringTransition.playbackCompleted(continued)
+        assertTrue(newModel().library?.episodeQueueFor(next.input).orEmpty().isEmpty())
+    }
+
+    @Test fun aQueueWithATemporaryUrlIsNeverWrittenToTheLibrary() {
+        val storage = mutableMapOf<String, String>()
+        val episodes = listOf(
+            CatalogEpisode(1, 1, "Prima", "https://example.com/episode-1.mp4".toHttpUrl()),
+            CatalogEpisode(1, 2, "Seconda", "https://example.com/episode-2.mp4?token=temporary".toHttpUrl()),
+        )
+        val library = MediappLibrary(storage::get) { key, value -> storage[key] = value }
+        val model = LinkViewModel(resolving { MediaResolution.Video(it, MediaFormat.MP4) }, library = library)
+        model.openEpisodes(episodes)
+        model.playbackStarted(model.state.value)
+
+        assertTrue(storage.values.none { "token=temporary" in it })
+        assertTrue(library.episodeQueueFor(episodes.first().videoUrl.toString()).isEmpty())
+    }
+
     @Test fun failedSingleCandidateCanBeSelectedAgainWithoutResolvingThePage() {
         val page = "https://example.com/watch".toHttpUrl()
         val candidate = "https://example.com/video.mp4".toHttpUrl()

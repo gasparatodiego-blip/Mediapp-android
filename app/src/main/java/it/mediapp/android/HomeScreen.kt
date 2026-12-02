@@ -100,6 +100,7 @@ internal fun HomeScreen(
     onOpenCatalogLink: (String) -> Unit = onOpenLink,
     onPlayDeclaredVideo: (SearchResult) -> Unit = { onOpenLink(it.pageUrl.toString()) },
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
+    onOpenSavedLink: (String) -> Unit = onOpenLink,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
     var linkInput by rememberSaveable { mutableStateOf("") }
@@ -224,24 +225,24 @@ internal fun HomeScreen(
                                 )
                             }
                             item {
-                                FeaturedMediaCard(content.featured, onOpenLink, { changeTab(HomeTab.Search) },
+                                FeaturedMediaCard(content.featured, onOpenSavedLink, { changeTab(HomeTab.Search) },
                                     pasteLink, { changeTab(HomeTab.Sources) })
                             }
                             item {
                                 HomeShelf(R.string.home_continue, R.string.home_no_resume, content.resume.take(4),
-                                    { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                                    { changeTab(HomeTab.History) }, onOpenSavedLink, onToggleFavorite, onToggleSaved)
                             }
                             item {
                                 HomeShelf(R.string.home_your_library, R.string.home_no_library, content.saved.take(4),
-                                    { changeTab(HomeTab.Library) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                                    { changeTab(HomeTab.Library) }, onOpenSavedLink, onToggleFavorite, onToggleSaved)
                             }
                             item {
                                 HomeShelf(R.string.home_tab_favorites, R.string.home_no_favorites, content.favorites.take(4),
-                                    { changeTab(HomeTab.Favorites) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                                    { changeTab(HomeTab.Favorites) }, onOpenSavedLink, onToggleFavorite, onToggleSaved)
                             }
                             item {
                                 HomeShelf(R.string.hub_recent, R.string.home_no_history, content.recent.take(4),
-                                    { changeTab(HomeTab.History) }, onOpenLink, onToggleFavorite, onToggleSaved)
+                                    { changeTab(HomeTab.History) }, onOpenSavedLink, onToggleFavorite, onToggleSaved)
                             }
                             item {
                                 SectionTitle(R.string.hub_explore)
@@ -404,7 +405,7 @@ internal fun HomeScreen(
                             item { HomeEmpty(message) }
                         }
                         items(visibleEntries, key = LibraryEntry::url) { entry ->
-                            LibraryCard(entry, onOpenLink, onToggleFavorite, onToggleSaved)
+                            LibraryCard(entry, onOpenSavedLink, onToggleFavorite, onToggleSaved)
                         }
                     }
                 }

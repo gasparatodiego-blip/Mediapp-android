@@ -133,13 +133,13 @@ internal fun MediappScreen(
                     scanRequested = false
                 }
             }
-            val openVideo: (String, Boolean) -> Unit = { url, catalogItem ->
+            val openVideo: (String, (String) -> Unit) -> Unit = { url, open ->
                 scanRequested = false
                 openSiteOnEntry = false
-                if (catalogItem) model.openCatalogLink(url) else model.openLink(url)
+                open(url)
                 showLink = true
             }
-            val openLink: (String) -> Unit = { openVideo(it, false) }
+            val openLink: (String) -> Unit = { openVideo(it, model::openLink) }
             if (showLink) {
                 val goHome = {
                     model.edit("")
@@ -171,7 +171,8 @@ internal fun MediappScreen(
                         onScan = { scanRequested = true },
                         onOpenScanResult = { openLink(it.source.url) },
                         onOpenLink = openLink,
-                        onOpenCatalogLink = { openVideo(it, true) },
+                        onOpenCatalogLink = { openVideo(it, model::openCatalogLink) },
+                        onOpenSavedLink = { openVideo(it, model::openSavedLink) },
                         onPlayDeclaredVideo = { result ->
                             scanRequested = false
                             openSiteOnEntry = false

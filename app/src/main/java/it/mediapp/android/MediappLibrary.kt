@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal const val MAX_SAVED_SOURCES = 25
 
@@ -20,6 +21,8 @@ internal data class LibraryEntry(
 )
 
 internal data class SavedSource(val url: String, val enabled: Boolean = true)
+
+private data class StoredEpisodeQueue(val resumeFrom: String, val episodes: List<CatalogEpisode>)
 
 internal class MediappLibrary(
     read: (String) -> String?,
@@ -46,6 +49,32 @@ internal class MediappLibrary(
         }.distinctBy(SavedSource::url).take(MAX_SAVED_SOURCES).toList(),
     )
     val sources = savedSources.asStateFlow()
+    private var storedEpisodeQueue = read(EPISODE_QUEUE_KEY)?.let(::parseEpisodeQueue)
+
+    @Synchronized
+    fun episodeQueueFor(url: String): List<CatalogEpisode> =
+        storedEpisodeQueue?.takeIf { it.resumeFrom == storableUrl(url) }?.episodes.orEmpty()
+
+    @Synchronized
+    fun saveEpisodeQueue(episodes: List<CatalogEpisode>, resumeFrom: String? = episodes.firstOrNull()?.videoUrl?.toString()) {
+        val sanitized = episodes.takeIf { it.size <= MAX_STORED_EPISODES }
+            ?.mapNotNull { episode ->
+                if (episode.season < 1 || episode.number < 1) return@mapNotNull null
+                val url = storableUrl(episode.videoUrl.toString()) ?: return@mapNotNull null
+                val title = sanitizeWebPageTitle(episode.title) ?: return@mapNotNull null
+                episode.copy(title = title, videoUrl = url.toHttpUrl())
+            }
+            ?.takeIf { it.size == episodes.size }
+            .orEmpty()
+        val snapshot = resumeFrom?.let(::storableUrl)?.takeIf { sanitized.isNotEmpty() }
+            ?.let { StoredEpisodeQueue(it, sanitized) }
+        if (storedEpisodeQueue == snapshot) return
+        val serialized = snapshot?.episodes?.joinToString("\n", prefix = "${snapshot.resumeFrom}\n") { episode ->
+            "${episode.season}\t${episode.number}\t${episode.videoUrl}\t${episode.title}"
+        }.orEmpty()
+        write(EPISODE_QUEUE_KEY, serialized)
+        storedEpisodeQueue = snapshot
+    }
 
     fun entry(url: String): LibraryEntry? {
         val canonical = storableUrl(url) ?: return null
@@ -149,12 +178,30 @@ internal class MediappLibrary(
         private const val SOURCES_KEY = "sources_v2"
         private const val PREVIOUS_SOURCES_KEY = "sources_v1"
         private const val MAX_ENTRIES = 50
+        private const val EPISODE_QUEUE_KEY = "episode_queue_v1"
+        private const val MAX_STORED_EPISODES = 120
 
         internal fun storableUrl(input: String): String? =
             input.takeIf { it.length <= 2_048 }?.let(MediaUrlPolicy::parse)
                 ?.takeIf { it.encodedQuery == null }?.toString()?.takeIf { it.length <= 2_048 }
 
         private fun marker(value: Boolean): String = if (value) "1" else "0"
+
+        private fun parseEpisodeQueue(raw: String): StoredEpisodeQueue? {
+            val resumeFrom = storableUrl(raw.substringBefore('\n')) ?: return null
+            val episodes = mutableListOf<CatalogEpisode>()
+            for (line in raw.lineSequence().drop(1).take(MAX_STORED_EPISODES + 1)) {
+                val parts = line.split('\t', limit = 4)
+                if (parts.size != 4) return null
+                val season = parts[0].toIntOrNull()?.takeIf { it > 0 } ?: return null
+                val number = parts[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+                val url = storableUrl(parts[2]) ?: return null
+                val title = sanitizeWebPageTitle(parts[3]) ?: return null
+                episodes.add(CatalogEpisode(season, number, title, url.toHttpUrl()))
+            }
+            if (episodes.isEmpty() || episodes.size > MAX_STORED_EPISODES) return null
+            return StoredEpisodeQueue(resumeFrom, episodes)
+        }
 
         private fun parseEntry(line: String): LibraryEntry? {
             val parts = line.split('\t', limit = 7)

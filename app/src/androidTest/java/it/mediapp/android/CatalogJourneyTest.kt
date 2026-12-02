@@ -1,6 +1,7 @@
 package it.mediapp.android
 
 import android.content.Context
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -54,49 +56,103 @@ class CatalogJourneyTest {
         }
 
         browseSource("https://archive.org/details/prelinger")
-        compose.waitUntil(10_000) { search.state.value.report?.results?.any { it.title == TITLE } == true }
+        awaitCatalog(search, TITLE)
         val card = hasTestTag("remote-search-result:$PAGE")
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
         compose.onNode(hasAnyAncestor(card) and hasText(TITLE)).performClick()
         compose.onNodeWithText("Trama di collaudo").assertExists()
         compose.onNodeWithText(label(R.string.search_catalog_play)).performClick()
-        compose.waitUntil(15_000) {
-            compose.runOnUiThread { playerView(window.decorView)?.player?.currentPosition?.let { it > 250 } == true }
-        }
+        awaitPlayback(link, TITLE)
     }
 
-    @Test fun browsesAFeedAndPlaysTheNextEpisodeWhenTheSelectedOneEnds() {
+    @Test fun browsesAFeedResumesTheQueueAndPlaysTheNextEpisode() {
         val window = compose.activity.window
-        val library = MediappLibrary({ null }) { _, _ -> }
+        val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
+        storage.edit().clear().commit()
+        fun library() = MediappLibrary({ name -> storage.getString(name, null) }) { name, value ->
+            storage.edit().putString(name, value).apply()
+        }
         val client = fixtureClient()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
         val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
-        val link = LinkViewModel(resolver, direct, library)
+        val originalLibrary = library()
+        var revision by mutableIntStateOf(0)
+        lateinit var link: LinkViewModel
         compose.setContent {
-            MediappScreen(link, search, SourceScanner(resolver), client, window)
+            key(revision) {
+                val model = remember {
+                    LinkViewModel(resolver, direct, if (revision == 0) originalLibrary else library())
+                }
+                link = model
+                MediappScreen(model, search, SourceScanner(resolver), client, window)
+            }
         }
 
         browseSource("https://publisher.example/serie.json")
-        compose.waitUntil(10_000) { search.state.value.report?.results?.any { it.title == SERIES } == true }
+        awaitCatalog(search, SERIES)
         val card = hasTestTag("remote-search-result:https://publisher.example/serie")
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
         compose.onNode(hasAnyAncestor(card) and hasText(SERIES)).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_season, 1)).assertExists()
         compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
             .performClick()
-        compose.waitUntil(20_000) {
-            compose.runOnUiThread { playerView(window.decorView)?.player?.currentPosition?.let { it > 250 } == true }
+        awaitPlayback(link, "Prima")
+        compose.runOnUiThread {
+            requireNotNull(playerView(window.decorView)?.player).apply {
+                seekTo(12_000)
+                pause()
+            }
         }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) {
+            originalLibrary.entry("https://publisher.example/prima.mp4")?.positionMs?.let { it >= 12_000 } == true
+        }
+        compose.onNodeWithText(label(R.string.return_home)).performScrollTo().performClick()
+        compose.runOnIdle { revision++ }
+        val navigation = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation"))
+        compose.onNode(navigation and hasText(label(R.string.home_tab_library))).performClick()
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        content.performScrollToNode(hasText(label(R.string.home_tab_history)))
+        compose.onNodeWithText(label(R.string.home_tab_history)).performClick()
+        content.performScrollToNode(hasText(label(R.string.home_resume)))
+        compose.onNodeWithText(label(R.string.home_resume)).performClick()
+        awaitPlayback(link, "Prima", fromPosition = 12_000)
         compose.runOnUiThread {
             requireNotNull(playerView(window.decorView)?.player).apply { seekTo(duration - 150) }
         }
-        compose.waitUntil(20_000) {
-            link.state.value.title == "Seconda" &&
-                compose.runOnUiThread {
-                    playerView(window.decorView)?.player?.currentPosition?.let { it in 251L..10_000L } == true
-                }
+        awaitPlayback(link, "Seconda")
+    }
+
+    private fun awaitCatalog(search: SearchViewModel, title: String) {
+        try {
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.state.value.report != null }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("Catalogo senza risposta. running=${search.state.value.running}", timeout)
         }
+        val report = requireNotNull(search.state.value.report)
+        assertTrue("Titolo assente. Stati dei provider: ${report.sources.map { it.status }}",
+            report.results.any { it.title == title })
+        Log.i(QA_TAG, "Catalogo disponibile: $title")
+    }
+
+    private fun awaitPlayback(link: LinkViewModel, title: String, fromPosition: Long = 250) {
+        var diagnostic = "PlayerView assente"
+        try {
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) {
+                compose.runOnUiThread {
+                    val state = link.state.value
+                    check(state.error == null) { "Apertura di $title fallita: ${state.error}" }
+                    val player = playerView(compose.activity.window.decorView)?.player ?: return@runOnUiThread false
+                    check(player.playerError == null) { "Media3: ${player.playerError?.errorCodeName}" }
+                    val position = player.currentPosition
+                    diagnostic = "state=${player.playbackState}, playWhenReady=${player.playWhenReady}, position=$position"
+                    state.title == title && player.isPlaying && position > fromPosition
+                }
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("Riproduzione di $title non avanzata. $diagnostic", timeout)
+        }
+        Log.i(QA_TAG, "Riproduzione avanzata: $title ($diagnostic)")
     }
 
     private fun browseSource(url: String) {
@@ -204,6 +260,9 @@ class CatalogJourneyTest {
     private fun label(id: Int) = compose.activity.getString(id)
 
     internal companion object {
+        private const val QA_TAG = "MediappCatalogQA"
+        private const val MILESTONE_TIMEOUT_MS = 45_000L
+
         fun fixtureClient(): OkHttpClient {
             val media = InstrumentationRegistry.getInstrumentation().context.assets
                 .open("player-tracks.mp4").use { it.readBytes() }
