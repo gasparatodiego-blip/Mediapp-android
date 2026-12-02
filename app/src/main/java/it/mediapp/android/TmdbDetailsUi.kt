@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -34,10 +33,13 @@ import java.io.IOException
 import java.text.NumberFormat
 
 @Composable
-internal fun TmdbTokenDialog(session: CatalogMetadataSession, onDismiss: () -> Unit) {
+internal fun TmdbTokenDialog(
+    session: CatalogMetadataSession,
+    onOpenWebPage: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
-    val uriHandler = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tmdb_settings)) },
@@ -56,7 +58,10 @@ internal fun TmdbTokenDialog(session: CatalogMetadataSession, onDismiss: () -> U
                     stringResource(R.string.tmdb_token_invalid),
                     color = MaterialTheme.colorScheme.error,
                 )
-                TextButton(onClick = { uriHandler.openUri("https://www.themoviedb.org/settings/api") }) {
+                TextButton(onClick = {
+                    onDismiss()
+                    onOpenWebPage("https://www.themoviedb.org/settings/api")
+                }) {
                     Text(stringResource(R.string.tmdb_token_get))
                 }
             }
@@ -79,10 +84,14 @@ internal fun TmdbTokenDialog(session: CatalogMetadataSession, onDismiss: () -> U
 }
 
 @Composable
-internal fun TmdbDetailsPanel(result: SearchResult, session: CatalogMetadataSession) {
+internal fun TmdbDetailsPanel(
+    result: SearchResult,
+    session: CatalogMetadataSession,
+    onOpenWebPage: (String) -> Unit,
+) {
     var setup by remember { mutableStateOf(false) }
     val token = session.token
-    if (setup) TmdbTokenDialog(session) { setup = false }
+    if (setup) TmdbTokenDialog(session, onOpenWebPage) { setup = false }
     if (token == null) {
         TextButton(onClick = { setup = true }) { Text(stringResource(R.string.tmdb_settings)) }
         return
@@ -133,7 +142,7 @@ internal fun TmdbDetailsPanel(result: SearchResult, session: CatalogMetadataSess
             }
         }
         details != null -> {
-            TmdbInformation(requireNotNull(details), session)
+            TmdbInformation(requireNotNull(details), session, onOpenWebPage)
             TextButton(onClick = {
                 details = null
                 identity = null
@@ -179,8 +188,11 @@ internal fun TmdbDetailsPanel(result: SearchResult, session: CatalogMetadataSess
 }
 
 @Composable
-private fun TmdbInformation(data: TmdbDetails, session: CatalogMetadataSession) {
-    val uriHandler = LocalUriHandler.current
+private fun TmdbInformation(
+    data: TmdbDetails,
+    session: CatalogMetadataSession,
+    onOpenWebPage: (String) -> Unit,
+) {
     data.backdrop?.let {
         CatalogPoster(session.artworkClient, it, Modifier.fillMaxWidth().height(116.dp), ContentScale.Crop)
     }
@@ -212,7 +224,7 @@ private fun TmdbInformation(data: TmdbDetails, session: CatalogMetadataSession) 
     if (data.trailers.isNotEmpty()) {
         Text(stringResource(R.string.tmdb_trailers), style = MaterialTheme.typography.titleSmall)
         data.trailers.forEach { trailer ->
-            TextButton(onClick = { uriHandler.openUri(trailer.url.toString()) }) { Text(trailer.name, maxLines = 2) }
+            TextButton(onClick = { onOpenWebPage(trailer.url.toString()) }) { Text(trailer.name, maxLines = 2) }
         }
     }
     if (data.providersByOffer.isNotEmpty()) {
@@ -229,7 +241,7 @@ private fun TmdbInformation(data: TmdbDetails, session: CatalogMetadataSession) 
         }
         Text(stringResource(R.string.tmdb_justwatch_credit), style = MaterialTheme.typography.bodySmall)
         data.providersLink?.let { url ->
-            TextButton(onClick = { uriHandler.openUri(url.toString()) }) { Text(stringResource(R.string.tmdb_provider_link)) }
+            TextButton(onClick = { onOpenWebPage(url.toString()) }) { Text(stringResource(R.string.tmdb_provider_link)) }
         }
     }
     if (data.reviews.isNotEmpty()) {
@@ -239,7 +251,7 @@ private fun TmdbInformation(data: TmdbDetails, session: CatalogMetadataSession) 
             Text(review.text, maxLines = 8, overflow = TextOverflow.Ellipsis)
         }
     }
-    TextButton(onClick = { uriHandler.openUri(data.page.toString()) }) {
+    TextButton(onClick = { onOpenWebPage(data.page.toString()) }) {
         Image(
             painterResource(R.drawable.tmdb_approved_logo),
             contentDescription = stringResource(R.string.tmdb_open_page),

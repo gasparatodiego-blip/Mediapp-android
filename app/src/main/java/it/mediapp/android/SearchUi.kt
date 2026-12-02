@@ -1,6 +1,5 @@
 package it.mediapp.android
 
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,8 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -121,6 +118,7 @@ internal fun LazyListScope.remoteSearchItems(
                 artworkClient = artworkClient,
                 onPlayEpisodes = onPlayEpisodes,
                 metadata = metadata,
+                onOpenWebPage = onOpenWebPage,
             )
         }
         if (report.sources.isNotEmpty()) {
@@ -182,6 +180,7 @@ private fun SearchResultCard(
     artworkClient: OkHttpClient?,
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit,
     metadata: CatalogMetadataSession?,
+    onOpenWebPage: (String) -> Unit,
 ) {
     val url = result.pageUrl.toString()
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
@@ -231,7 +230,14 @@ private fun SearchResultCard(
         }
     }
     if (showCatalogDetails && detailsOpen) {
-        CatalogDetailsDialog(result, { detailsOpen = false }, onOpen, onPlayEpisodes, metadata)
+        CatalogDetailsDialog(
+            result = result,
+            onDismiss = { detailsOpen = false },
+            onOpen = onOpen,
+            onPlayEpisodes = onPlayEpisodes,
+            onOpenWebPage = onOpenWebPage,
+            metadata = metadata,
+        )
     }
 }
 
@@ -241,10 +247,13 @@ internal fun CatalogDetailsDialog(
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit,
+    onOpenWebPage: (String) -> Unit,
     metadata: CatalogMetadataSession? = null,
 ) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
+    val openReference: (String) -> Unit = { url ->
+        onDismiss()
+        onOpenWebPage(url)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(result.title) },
@@ -262,13 +271,7 @@ internal fun CatalogDetailsDialog(
                     )
                 }
                 if (result.catalogPlayback) {
-                    TextButton(onClick = {
-                        try {
-                            uriHandler.openUri(result.pageUrl.toString())
-                        } catch (_: IllegalArgumentException) {
-                            Toast.makeText(context, R.string.search_catalog_source_unavailable, Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
+                    TextButton(onClick = { openReference(result.pageUrl.toString()) }) {
                         Text(stringResource(R.string.search_catalog_original_source))
                     }
                 }
@@ -287,7 +290,7 @@ internal fun CatalogDetailsDialog(
                     }
                 }
                 metadata?.let {
-                    TmdbDetailsPanel(result, it)
+                    TmdbDetailsPanel(result, it, openReference)
                     PersonalReviewPanel(result, it)
                 }
             }
