@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +23,10 @@ class FeaturedMediaLayoutTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun filmActionsStayVisibleAt320DpAndLargerText() {
-        val film = homeOpenFilms.first().copy(title = "Un titolo particolarmente lungo per un film in evidenza")
+        val film = SearchResult(
+            title = "Un titolo particolarmente lungo per un film in evidenza",
+            pageUrl = "https://catalog.example/video".toHttpUrl(),
+        )
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.35f)) {

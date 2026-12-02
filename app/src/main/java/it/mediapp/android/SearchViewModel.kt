@@ -17,13 +17,11 @@ internal data class SearchScreenState(
     val catalog: SavedSource? = null,
 )
 
-private const val HOME_CATALOG_LIMIT = 3
-internal val homeArchiveSource = SavedSource("https://archive.org/details/prelinger")
-
 internal data class HomeCatalogState(
-    val loading: Boolean = true,
+    val activeSources: List<SavedSource> = emptyList(),
+    val loading: Boolean = false,
     val results: List<SearchResult> = emptyList(),
-    val publicArchive: Boolean = false,
+    val sourceReports: List<SearchSourceReport> = emptyList(),
 )
 
 internal class SearchViewModel(private val coordinator: SearchCoordinator) : ViewModel() {
@@ -33,25 +31,22 @@ internal class SearchViewModel(private val coordinator: SearchCoordinator) : Vie
     private val mutableHomeCatalog = MutableStateFlow(HomeCatalogState())
     val homeCatalog = mutableHomeCatalog.asStateFlow()
     private var homeRequest: Job? = null
-    private var homeSources: List<SavedSource>? = null
-    private var offerPublicArchive = false
 
     fun loadHomeCatalog(sources: List<SavedSource>, refresh: Boolean = false) {
-        val supported = sources.asReversed().filter(coordinator::canBrowse).take(HOME_CATALOG_LIMIT)
-        val offerArchive = supported.none { it.url == homeArchiveSource.url || it.url == "https://archive.org/" } &&
-            sources.none { !it.enabled && (it.url == homeArchiveSource.url || it.url == "https://archive.org/") }
-        if (!refresh && supported == homeSources && offerArchive == offerPublicArchive) return
-        homeSources = supported
-        offerPublicArchive = offerArchive
+        val active = sources.filter(SavedSource::enabled)
+        if (!refresh && active == mutableHomeCatalog.value.activeSources) return
         homeRequest?.cancel()
-        mutableHomeCatalog.value = HomeCatalogState()
+        mutableHomeCatalog.value = HomeCatalogState(activeSources = active, loading = active.isNotEmpty())
+        if (active.isEmpty()) return
         homeRequest = viewModelScope.launch {
-            val titles = coroutineScope {
-                supported.map { source -> async { coordinator.browse(source).results } }.awaitAll()
-            }.flatten().distinctBy(SearchResult::pageUrl)
-            val useArchive = titles.isEmpty() && offerArchive
-            val results = if (useArchive) coordinator.browse(homeArchiveSource).results else titles
-            mutableHomeCatalog.value = HomeCatalogState(loading = false, results = results, publicArchive = useArchive)
+            val reports = coroutineScope {
+                active.asReversed().map { source -> async { coordinator.browse(source) } }.awaitAll()
+            }
+            mutableHomeCatalog.value = HomeCatalogState(
+                activeSources = active,
+                results = reports.flatMap(SearchReport::results).distinctBy(SearchResult::pageUrl),
+                sourceReports = reports.flatMap(SearchReport::sources),
+            )
         }
     }
 

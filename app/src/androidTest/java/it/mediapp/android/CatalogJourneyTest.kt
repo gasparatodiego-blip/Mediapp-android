@@ -31,6 +31,8 @@ import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.ConcurrentLinkedQueue
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -94,10 +96,61 @@ class CatalogJourneyTest {
         awaitCatalog(search, TITLE)
     }
 
-    @Test fun showsPublicCatalogArtworkAndPlaysFromHome() {
+    @Test fun homeUsesOnlyEnabledSavedSources() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        check(library.addSource("https://unsupported.example/"))
+        val unsupported = "https://unsupported.example/"
+        val disabled = "https://archive.org/details/prelinger"
+        val empty = "https://catalog.example/empty.json"
+        val offline = "https://catalog.example/offline.json"
+        check(library.addSource(unsupported))
+        check(library.addSource(disabled))
+        check(library.addSource(empty))
+        check(library.addSource(offline))
+        library.setSourceEnabled(disabled, false)
+        val oldTitle = "Video già visto da una fonte disattivata"
+        library.record(PAGE, oldTitle, "media")
+        library.updateResume(PAGE, "media", 12_000, 30_000)
+
+        val requests = ConcurrentLinkedQueue<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests.add(request.url.toString())
+            if (request.url.toString() != empty) throw IOException("Fixture unavailable")
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+                .body("""{"version":"https://jsonfeed.org/version/1.1","items":[]}"""
+                    .toResponseBody("application/feed+json".toMediaType()))
+                .build()
+        }.build()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.sourceReports.size == 3 }
+        val state = search.homeCatalog.value
+        assertEquals(
+            mapOf(unsupported to SearchSourceStatus.Unsupported, empty to SearchSourceStatus.Empty,
+                offline to SearchSourceStatus.NetworkError),
+            state.sourceReports.associate { it.source.url to it.status },
+        )
+        assertTrue(state.results.isEmpty())
+        assertEquals(setOf(empty, offline), requests.toSet())
+        compose.onNodeWithTag("home_hero").assertDoesNotExist()
+        compose.onNodeWithText(oldTitle).assertDoesNotExist()
+        assertEquals(12_000L, library.entry(PAGE)?.positionMs)
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val missingAdapter = hasText(label(R.string.home_catalog_source_unsupported))
+        content.performScrollToNode(missingAdapter)
+        compose.onNode(missingAdapter).assertIsDisplayed()
+    }
+
+    @Test fun showsSavedCatalogArtworkAndPlaysFromHome() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://archive.org/details/prelinger"))
         val client = fixtureClient()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
@@ -118,12 +171,13 @@ class CatalogJourneyTest {
         compose.onNodeWithText("Trama di collaudo").assertExists()
         compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
         awaitPlayback(link, TITLE)
-        assertEquals(listOf("https://unsupported.example/"), library.sources.value.map(SavedSource::url))
+        assertEquals(listOf("https://archive.org/details/prelinger"), library.sources.value.map(SavedSource::url))
     }
 
-    @Test fun opensEditorialFilmAndResumesFromHome() {
+    @Test fun playsAndResumesFromAnExplicitlySavedArchive() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://archive.org/details/prelinger"))
         val client = fixtureClient()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
@@ -137,10 +191,10 @@ class CatalogJourneyTest {
         )
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { picture.fetchSemanticsNode() }.isSuccess }
         compose.onNodeWithTag("home_hero_details").performClick()
-        compose.onNodeWithText("© Blender Foundation · CC BY 4.0", substring = true).assertExists()
+        compose.onNodeWithText("Trama di collaudo").assertExists()
         compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
-        awaitPlayback(link, SPRING_TITLE)
-        val page = homeOpenFilms.first().pageUrl.toString()
+        awaitPlayback(link, TITLE)
+        val page = PAGE
         assertEquals(page, link.state.value.libraryUrl)
         compose.runOnUiThread {
             requireNotNull(playerView(window.decorView)?.player).apply {
@@ -153,7 +207,7 @@ class CatalogJourneyTest {
         val resume = hasTestTag("home-library:$page")
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(resume)
         compose.onNode(resume).assertIsDisplayed().performClick()
-        awaitPlayback(link, SPRING_TITLE, fromPosition = 8_000)
+        awaitPlayback(link, TITLE, fromPosition = 8_000)
     }
 
     @Test fun addsCatalogThenChoosesAndPlaysAFilm() {
@@ -462,22 +516,14 @@ class CatalogJourneyTest {
                     "/raw/example" -> ("https://archive.org/details/prelinger\nhttps://commons.wikimedia.org/\n" +
                         "https://commons.wikimedia.org").toResponseBody("text/plain".toMediaType())
                     "/advancedsearch.php" -> ARCHIVE_JSON.toResponseBody("application/json".toMediaType())
-                    "/w/api.php" -> {
-                        val responseJson = if (url.queryParameter("titles") == "File:$SPRING_TITLE") {
-                            COMMONS_JSON.replace(COMMONS_TITLE, SPRING_TITLE)
-                                .replace(COMMONS_PAGE, homeOpenFilms.first().pageUrl.toString())
-                                .replace(COMMONS_UPLOAD_PATH, SPRING_UPLOAD_PATH)
-                                .replace("video/webm", "video/mp4")
-                        } else commons
-                        responseJson.toResponseBody("application/json".toMediaType())
-                    }
+                    "/w/api.php" -> commons.toResponseBody("application/json".toMediaType())
                     "/services/img/phase6-film" -> poster.toResponseBody("image/png".toMediaType())
                     "/details/phase6-film" -> """<title>$TITLE</title><video src="/fixture.mp4"></video>"""
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4",
-                    COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH, SPRING_UPLOAD_PATH -> {
+                    COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {
                         val isWebm = url.encodedPath in setOf(COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
                         val bytes = if (isWebm) webm else media
                         val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
@@ -488,10 +534,7 @@ class CatalogJourneyTest {
                         val mime = if (isWebm) "video/webm" else "video/mp4"
                         bytes.copyOfRange(first ?: 0, bytes.size).toResponseBody(mime.toMediaType())
                     }
-                    else -> {
-                        check(url.host == "thumb.wikimedia.org") { "Unexpected fixture request: ${url.host}${url.encodedPath}" }
-                        poster.toResponseBody("image/png".toMediaType())
-                    }
+                    else -> error("Unexpected fixture request: ${url.host}${url.encodedPath}")
                 }
                 response.body(body).build()
             }.build()
@@ -518,8 +561,6 @@ class CatalogJourneyTest {
             {"identifier":"phase6-film","title":"Film di collaudo","description":"<b>Trama di collaudo</b>","year":1935,
              "licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"}]}}
         """
-        private const val SPRING_TITLE = "Spring - Blender Open Movie.webm"
-        private const val SPRING_UPLOAD_PATH = "/wikipedia/commons/a/a5/spring-fixture.mp4"
         private const val COMMONS_TITLE = "Altra ripresa.webm"
         private const val COMMONS_PAGE = "https://commons.wikimedia.org/wiki/File:Altra_ripresa.webm"
         private const val COMMONS_UPLOAD_PATH = "/wikipedia/commons/a/ab/Altra_ripresa.webm"

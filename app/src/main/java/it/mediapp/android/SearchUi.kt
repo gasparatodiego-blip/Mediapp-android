@@ -297,11 +297,11 @@ internal fun CatalogDetailsDialog(
 }
 
 @Composable
-private fun SearchSourceStatusRow(report: SearchSourceReport) {
+internal fun SearchSourceStatusRow(report: SearchSourceReport, catalog: Boolean = false) {
     val message = when (report.status) {
         SearchSourceStatus.Found -> pluralStringResource(R.plurals.search_source_found, report.count, report.count)
-        SearchSourceStatus.Empty -> stringResource(R.string.search_source_empty)
-        SearchSourceStatus.Unsupported -> stringResource(R.string.search_source_unsupported)
+        SearchSourceStatus.Empty -> stringResource(if (catalog) R.string.home_catalog_source_empty else R.string.search_source_empty)
+        SearchSourceStatus.Unsupported -> stringResource(if (catalog) R.string.home_catalog_source_unsupported else R.string.search_source_unsupported)
         SearchSourceStatus.Invalid -> stringResource(R.string.search_source_invalid)
         SearchSourceStatus.Timeout -> stringResource(R.string.search_source_timeout)
         SearchSourceStatus.NetworkError -> stringResource(R.string.search_source_network_error)

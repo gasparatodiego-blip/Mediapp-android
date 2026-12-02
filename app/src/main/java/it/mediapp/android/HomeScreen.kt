@@ -101,7 +101,7 @@ internal fun HomeScreen(
     onPlayDeclaredVideo: (SearchResult) -> Unit = { onOpenLink(it.pageUrl.toString()) },
     onPlayEpisodes: (List<CatalogEpisode>) -> Unit = {},
     onOpenSavedLink: (String) -> Unit = onOpenLink,
-    homeCatalog: HomeCatalogState = HomeCatalogState(loading = false),
+    homeCatalog: HomeCatalogState = HomeCatalogState(),
     onRefreshHomeCatalog: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Start) }
@@ -127,11 +127,19 @@ internal fun HomeScreen(
     var lastHomeSources by remember { mutableStateOf(enabledSources) }
     val canSubmitFromHome = hasEnabledSources && remoteQuery.trim().length in 1..MAX_SEARCH_QUERY_LENGTH
     val content = remember(library) { mediaHubContent(library) }
-    val artworkByUrl = remember(homeCatalog.results) {
-        (homeOpenFilms + homeCatalog.results).associateBy { it.pageUrl.toString() }
+    val catalog = homeCatalog.takeIf { it.activeSources == enabledSources }
+        ?: HomeCatalogState(activeSources = enabledSources, loading = enabledSources.isNotEmpty())
+    val artworkByUrl = remember(catalog.results) {
+        catalog.results.associateBy { it.pageUrl.toString() }
     }
-    val featuredTitle = homeCatalog.results.firstOrNull().takeUnless { homeCatalog.publicArchive }
-        ?: homeOpenFilms.first()
+    val sourceContent = remember(library, enabledSources, catalog.results) {
+        val sourceUrls = enabledSources.mapTo(mutableSetOf(), SavedSource::url)
+        catalog.results.forEach { result ->
+            MediappLibrary.storableUrl(result.pageUrl.toString())?.let(sourceUrls::add)
+            result.episodes.mapNotNullTo(sourceUrls) { MediappLibrary.storableUrl(it.videoUrl.toString()) }
+        }
+        mediaHubContent(library.filter { it.url in sourceUrls })
+    }
     val openCatalogTitle: (SearchResult) -> Unit = { result ->
         if (result.directVideo) onPlayDeclaredVideo(result)
         else onOpenCatalogLink(result.pageUrl.toString())
@@ -173,7 +181,7 @@ internal fun HomeScreen(
         }
     }
 
-    if (tab == HomeTab.Start) selectedTitle?.let { result ->
+    if (tab == HomeTab.Start) selectedTitle?.takeIf { it in catalog.results }?.let { result ->
         CatalogDetailsDialog(
             result = result,
             onDismiss = { selectedTitle = null },
@@ -261,31 +269,34 @@ internal fun HomeScreen(
                                     keyboardActions = KeyboardActions(onSearch = { searchFromHome() }),
                                 )
                             }
-                            item(key = "home-feature") {
-                                CinemaFeature(
-                                    featuredTitle, artworkClient,
-                                    onShowDetails = { selectedTitle = featuredTitle },
-                                    onPlay = if (featuredTitle.episodes.isEmpty()) {
-                                        { openCatalogTitle(featuredTitle) }
-                                    } else null,
-                                )
+                            catalog.results.firstOrNull()?.let { featured ->
+                                item(key = "home-feature") {
+                                    CinemaFeature(
+                                        featured, artworkClient,
+                                        onShowDetails = { selectedTitle = featured },
+                                        onPlay = if (featured.episodes.isEmpty()) {
+                                            { openCatalogTitle(featured) }
+                                        } else null,
+                                    )
+                                }
                             }
-                            val personalShelves = listOf(
-                                Triple(R.string.home_your_library, content.saved, HomeTab.Library),
-                                Triple(R.string.home_tab_favorites, content.favorites, HomeTab.Favorites),
-                                Triple(R.string.hub_recent, content.recent.filter { it.positionMs <= 0 }, HomeTab.History),
-                            )
-                            if (content.resume.isNotEmpty()) {
+                            if (sourceContent.resume.isNotEmpty()) {
                                 item(key = R.string.home_continue) {
                                     CinemaLibraryShelf(
-                                        R.string.home_continue, content.resume.take(6), artworkByUrl, artworkClient,
+                                        R.string.home_continue, sourceContent.resume.take(6), artworkByUrl, artworkClient,
                                         onBrowse = { changeTab(HomeTab.History) }, onOpen = onOpenSavedLink,
                                     )
                                 }
                             }
                             homeCatalogItems(
-                                homeCatalog, artworkClient, onRefreshHomeCatalog,
+                                catalog, artworkClient, onRefreshHomeCatalog,
+                                onManageSources = { changeTab(HomeTab.Sources) },
                                 onSelect = { selectedTitle = it },
+                            )
+                            val personalShelves = listOf(
+                                Triple(R.string.home_your_library, sourceContent.saved, HomeTab.Library),
+                                Triple(R.string.home_tab_favorites, sourceContent.favorites, HomeTab.Favorites),
+                                Triple(R.string.hub_recent, sourceContent.recent.filter { it.positionMs <= 0 }, HomeTab.History),
                             )
                             personalShelves.filter { it.second.isNotEmpty() }.forEach { (title, entries, destination) ->
                                 item(key = title) {
@@ -314,18 +325,6 @@ internal fun HomeScreen(
                                                 Text(displayHost(source.url), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
-                                    }
-                                }
-                            } else if (hasEnabledSources) item(key = "home-unsupported-sources") {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        stringResource(R.string.home_sources_need_catalog_adapter),
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    TextButton(onClick = { changeTab(HomeTab.Sources) }) {
-                                        Text(stringResource(R.string.home_tab_sources))
                                     }
                                 }
                             }

@@ -43,36 +43,46 @@ internal fun LazyListScope.homeCatalogItems(
     state: HomeCatalogState,
     artworkClient: OkHttpClient?,
     onRetry: () -> Unit,
+    onManageSources: () -> Unit,
     onSelect: (SearchResult) -> Unit,
 ) {
     val (series, films) = state.results.partition { it.episodes.isNotEmpty() }
-    if (!state.publicArchive && films.isNotEmpty()) item(key = "home-catalog-films") {
+    if (films.isNotEmpty()) item(key = "home-catalog-films") {
         CatalogShelf(R.string.home_catalog_films, films, artworkClient, onSelect)
     }
     if (series.isNotEmpty()) item(key = "home-catalog-series") {
         CatalogShelf(R.string.home_catalog_series, series, artworkClient, onSelect)
     }
-    item(key = "home-open-films") {
-        CatalogShelf(
-            R.string.home_open_films,
-            if (state.results.isNotEmpty() && !state.publicArchive) homeOpenFilms else homeOpenFilms.drop(1),
-            artworkClient, onSelect,
-        )
-    }
-    if (state.publicArchive && films.isNotEmpty()) item(key = "home-catalog-archive") {
-        CatalogShelf(R.string.home_catalog_archive, films, artworkClient, onSelect)
-    }
-    if (!state.loading && state.results.isEmpty()) item(key = "home-catalog-status") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.home_catalog_empty),
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.search_catalog_refresh))
+    val notices = state.sourceReports.filter { it.status != SearchSourceStatus.Found }
+    if (state.loading || state.results.isEmpty() || notices.isNotEmpty()) {
+        item(key = "home-catalog-status") {
+            val label = when {
+                state.activeSources.isEmpty() -> R.string.home_catalog_add_source
+                state.loading -> R.string.home_catalog_loading
+                state.results.isEmpty() -> R.string.home_catalog_empty
+                else -> R.string.search_source_status
             }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(label),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (!state.loading) {
+                        val retry = notices.any {
+                            it.status == SearchSourceStatus.NetworkError || it.status == SearchSourceStatus.Timeout
+                        }
+                        TextButton(onClick = if (retry) onRetry else onManageSources) {
+                            Text(stringResource(if (retry) R.string.search_catalog_refresh else R.string.home_tab_sources))
+                        }
+                    }
+                }
+                if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+        items(notices, key = { "home-catalog-report:${it.source.url}" }) { report ->
+            SearchSourceStatusRow(report, catalog = true)
         }
     }
 }
@@ -135,9 +145,13 @@ internal fun CinemaFeature(
             modifier = Modifier.align(Alignment.BottomStart).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            val isCurated = result in homeOpenFilms
-            val caption = if (isCurated) stringResource(R.string.home_feature_credit) else result.pageUrl.host
-            Text(caption, color = CinemaCaption, style = MaterialTheme.typography.labelMedium)
+            Text(
+                result.pageUrl.host,
+                color = CinemaCaption,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 result.title,
                 maxLines = 2,

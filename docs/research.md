@@ -173,3 +173,7 @@ Il modulo Sorgenti usa un solo pulsante **Aggiungi**. Il controllo riusa il clie
 ### Home orientata ai contenuti
 
 La Home dà precedenza ai film e alle serie delle sorgenti configurate riconosciute. Mostra una scheda in evidenza, una riga di ripresa solo quando ci sono visioni da riprendere e le copertine dei cataloghi. I siti senza un adattatore di catalogo restano nella scheda Sorgenti. I sei corti della selezione di prova riusano Wikimedia Commons, il controllo di licenza esistente e il resolver Media3 con la variante leggera quando disponibile. Le immagini sono fotogrammi ospitati da Commons, ritagliati solo in impaginazione. I dettagli riportano attribuzione CC BY 4.0 e collegamento alla pagina del file. La selezione è editoriale e statica. [Collezione Blender su Commons](https://commons.wikimedia.org/wiki/Category:Blender_movies) · [Spring e licenza](https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm)
+
+### Home limitata alle sorgenti salvate
+
+La Home interroga i cataloghi degli URL aggiunti e attivi. Una fonte priva di adattatore viene segnalata con il suo indirizzo. I cataloghi vuoti, le risposte incompatibili e gli errori di rete hanno un esito distinto. Le raccolte dimostrative inserite in precedenza sono state rimosse dalla Home. Le voci già registrate restano consultabili in Libreria, Preferiti e Cronologia. La Home mostra le voci associate agli indirizzi attivi o ai titoli e agli episodi restituiti da quei cataloghi. [Stato in Compose](https://developer.android.com/develop/ui/compose/state)
