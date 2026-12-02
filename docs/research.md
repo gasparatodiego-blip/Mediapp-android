@@ -189,3 +189,7 @@ Le schede di Home e Cerca possono essere arricchite su richiesta tramite TMDB v3
 ### Apertura dei riferimenti nella WebView di Mediapp
 
 La pagina della sorgente, i trailer e i riferimenti TMDB e JustWatch usano l’apertura HTTPS già disponibile in Mediapp. Le azioni Play continuano a usare il player nativo quando ricevono un video compatibile. Le pagine mantengono le regole del sito e le protezioni di navigazione e origine della WebView. [Navigazione in WebView](https://developer.android.com/develop/ui/views/layout/webapps/webview)
+
+### Apertura diretta degli episodi web
+
+La voce RSS che fornisce la pagina dell’episodio usa **Guarda nell’app**. La destinazione viene aperta nella WebView dopo la verifica HTTPS e DNS, con una schermata di caricamento e gestione degli errori. Chiudi pagina torna alla sezione da cui si è partiti. La selezione di un flusso video compatibile dalla WebView mantiene il passaggio a Media3. La riproduzione nella pagina resta soggetta alle condizioni e alle funzioni del player del sito. [WebView in Compose](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/wrap-webview-in-compose)

@@ -15,4 +15,6 @@
     <string name="web_session_return">Torna alla pagina web</string>
     <string name="web_probe_limited">La verifica diretta non ha ottenuto la pagina. Puoi controllare il sito nel player web.</string>
     <string name="web_session_access_denied">La pagina web richiede accesso o ha negato la richiesta.</string>
+    <string name="web_session_watch_in_app">Guarda nell’app</string>
+    <string name="web_session_opening">Apertura della pagina…</string>
 </resources>

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebResourceResponse
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,11 +31,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
 import okhttp3.Dns
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -173,7 +177,7 @@ class CatalogJourneyTest {
         val page = hasTestTag("home-poster:https://publisher.example/episodes/42")
         content.performScrollToNode(page)
         compose.onNode(page).performClick()
-        compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.web_session_open_site))).assertIsDisplayed()
+        compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.web_session_watch_in_app))).assertIsDisplayed()
         compose.onNodeWithText(label(R.string.search_catalog_close)).performClick()
         content.performScrollToNode(hasTestTag("home_hero"))
         compose.onNode(hasAnyAncestor(hasTestTag("home_hero")) and hasText(label(R.string.search_catalog_play)))
@@ -244,6 +248,57 @@ class CatalogJourneyTest {
         } finally {
             settings.clearToken()
         }
+    }
+
+    @Test fun opensCatalogEpisodeDirectlyAndClosesToHome() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val catalogUrl = "https://publisher.example/catalog".toHttpUrl()
+        check(library.addSource(catalogUrl.toString()))
+        val client = fixtureClient().newBuilder()
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> =
+                    listOf(InetAddress.getByAddress(byteArrayOf(93, 1, 1, 1)))
+            }).build()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val episode = "https://publisher.example/episodes/42".toHttpUrl()
+        val providers = listOf(object : CatalogProvider {
+            override fun supports(source: HttpUrl) = supportsCatalog(source)
+            override fun supportsCatalog(source: HttpUrl) = source == catalogUrl
+            override suspend fun search(source: HttpUrl, query: String) = browse(source)
+            override suspend fun browse(source: HttpUrl) =
+                listOf(SearchResult("Episodio sul sito", episode, webPage = true))
+        })
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        val url = episode.toString()
+        val title = "Pagina episodio di collaudo"
+        compose.setContent {
+            MediappScreen(link, search, SourceScanner(resolver), client, window, webFixtureResponse = { request ->
+                if (request.url.toString() == url && request.isForMainFrame) {
+                    val html = "<html><head><title>$title</title></head><body>Episodio</body></html>"
+                    WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(html.toByteArray()))
+                } else null
+            })
+        }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.sourceReports.isNotEmpty() }
+        val catalog = search.homeCatalog.value
+        assertEquals("Esito catalogo: ${catalog.sourceReports}", url, catalog.results.singleOrNull()?.pageUrl.toString())
+        assertTrue(catalog.results.single().webPage)
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(hasTestTag("home_hero"))
+        val watch = compose.onNodeWithText(label(R.string.web_session_watch_in_app))
+        watch.assertIsDisplayed().performClick()
+        val page = compose.onNodeWithText(title)
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { page.fetchSemanticsNode() }.isSuccess }
+        page.assertIsDisplayed()
+        assertEquals(url, link.state.value.input)
+        compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
+
+        compose.onNodeWithText(label(R.string.web_session_close)).performClick()
+        watch.assertIsDisplayed()
+        page.assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.video_url)).assertDoesNotExist()
     }
 
     @Test fun showsSavedCatalogArtworkAndPlaysFromHome() {

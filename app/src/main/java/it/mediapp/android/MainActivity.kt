@@ -3,6 +3,8 @@ package it.mediapp.android
 import android.content.Intent
 import android.os.Bundle
 import android.view.Window
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -115,6 +117,7 @@ internal fun MediappScreen(
     client: OkHttpClient,
     window: Window,
     shareRevision: Int = 0,
+    webFixtureResponse: ((WebResourceRequest) -> WebResourceResponse?)? = null,
 ) {
     val library = requireNotNull(model.library)
     val sourceImporter = remember(client) { SourceListImporter(client) }
@@ -127,7 +130,7 @@ internal fun MediappScreen(
             val state by model.state.collectAsStateWithLifecycle()
             val homeState = rememberSaveableStateHolder()
             var showLink by rememberSaveable { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
-            var openSiteOnEntry by rememberSaveable { mutableStateOf(false) }
+            var directWebUrl by rememberSaveable { mutableStateOf<String?>(null) }
             val sources by library.sources.collectAsStateWithLifecycle()
             var scanRequested by remember { mutableStateOf(false) }
             var scanResults by remember(sources) { mutableStateOf(emptyList<SourceScanResult>()) }
@@ -139,13 +142,14 @@ internal fun MediappScreen(
             }
             val openVideo: (String, (String) -> Unit) -> Unit = { url, open ->
                 scanRequested = false
-                openSiteOnEntry = false
+                directWebUrl = null
                 open(url)
                 showLink = true
             }
             val openLink: (String) -> Unit = { openVideo(it, model::openLink) }
             if (showLink) {
                 val goHome = {
+                    directWebUrl = null
                     model.edit("")
                     showLink = false
                 }
@@ -154,8 +158,9 @@ internal fun MediappScreen(
                 LinkScreen(
                     state, model, client, window, goHome, entries,
                     library::toggleSaved, library::toggleFavorite,
-                    openSiteOnEntry = openSiteOnEntry,
-                    onSiteRequestHandled = { openSiteOnEntry = false },
+                    directPage = directWebUrl?.let(MediaUrlPolicy::parse),
+                    onLeaveDirectPage = { directWebUrl = null },
+                    webFixtureResponse = webFixtureResponse,
                 )
             } else {
                 val entries by library.entries.collectAsStateWithLifecycle()
@@ -184,23 +189,25 @@ internal fun MediappScreen(
                         onOpenSavedLink = { openVideo(it, model::openSavedLink) },
                         onPlayDeclaredVideo = { result ->
                             scanRequested = false
-                            openSiteOnEntry = false
+                            directWebUrl = null
                             model.openDeclaredVideo(result.pageUrl.toString(), result.title)
                             showLink = true
                         },
                         onPlayEpisodes = { episodes ->
                             scanRequested = false
-                            openSiteOnEntry = false
+                            directWebUrl = null
                             model.openEpisodes(episodes)
                             showLink = true
                         },
                         onBrowseLink = { url ->
-                            if (MediaUrlPolicy.parse(url) == null) {
+                            val page = MediaUrlPolicy.parse(url)
+                            if (page == null) {
                                 openLink(url)
                             } else {
                                 scanRequested = false
-                                model.edit(url)
-                                openSiteOnEntry = true
+                                val address = page.toString()
+                                model.edit(address)
+                                directWebUrl = address
                                 showLink = true
                             }
                         },
@@ -250,21 +257,16 @@ private fun LinkScreen(
     entries: List<LibraryEntry>,
     onToggleSaved: (String, String?) -> Unit,
     onToggleFavorite: (String, String?) -> Unit,
-    openSiteOnEntry: Boolean,
-    onSiteRequestHandled: () -> Unit,
+    directPage: HttpUrl?,
+    onLeaveDirectPage: () -> Unit,
+    webFixtureResponse: ((WebResourceRequest) -> WebResourceResponse?)?,
 ) {
     val focusManager = LocalFocusManager.current
     var browserPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
     var savedWebPage by remember(state.input) { mutableStateOf<Bundle?>(null) }
     var lastWebPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
-    var pendingPage by remember(state.input) { mutableStateOf<HttpUrl?>(null) }
+    var pendingPage by remember(state.input, directPage) { mutableStateOf(directPage) }
     var browserError by remember(state.input) { mutableStateOf<LinkError?>(null) }
-    LaunchedEffect(openSiteOnEntry, state.input) {
-        if (openSiteOnEntry) {
-            pendingPage = MediaUrlPolicy.parse(state.input)
-            onSiteRequestHandled()
-        }
-    }
     LaunchedEffect(state) {
         state.webFallbackPage?.let { pendingPage = it }
     }
@@ -296,12 +298,16 @@ private fun LinkScreen(
         }
     }
     Scaffold { insets ->
+        val screenModifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
         val page = browserPage
         if (page != null) {
             WebSessionScreen(
                 pageUrl = page,
                 window = window,
-                onDismiss = { browserPage = null },
+                onDismiss = {
+                    browserPage = null
+                    if (directPage != null) onHome()
+                },
                 scanOnOpen = state.initialWebPage == page,
                 fallbackMessage = if (state.initialWebPage == page) R.string.web_probe_limited
                     else state.error?.messageId?.takeIf { state.webFallbackPage == page },
@@ -310,14 +316,38 @@ private fun LinkScreen(
                 onCandidates = { candidates, title, sourcePage ->
                     if (candidates.isNotEmpty()) {
                         lastWebPage = sourcePage
+                        onLeaveDirectPage()
                         model.acceptWebCandidates(candidates, title, sourcePage)
                         browserPage = null
                     }
                 },
-                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(),
+                modifier = screenModifier.imePadding(),
+                fixtureResponse = webFixtureResponse,
             )
             return@Scaffold
         }
+        if (directPage != null) {
+            Column(
+                modifier = screenModifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(onClick = onHome) { Text(stringResource(R.string.web_session_close)) }
+                Text(directPage.host, style = MaterialTheme.typography.titleLarge)
+                val error = browserError
+                if (error == null) {
+                    Text(stringResource(R.string.web_session_opening))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } else {
+                    Text(stringResource(error.messageId), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = {
+                        browserError = null
+                        pendingPage = directPage
+                    }) { Text(stringResource(R.string.web_session_reload)) }
+                }
+            }
+            return@Scaffold
+        }
+
         val returnToPage = {
             val sourcePage = state.webSourcePage
             model.cancel()
@@ -325,7 +355,6 @@ private fun LinkScreen(
         }
         BackHandler(enabled = !fullscreen && pendingPage == null && state.webSourcePage != null) { returnToPage() }
         val scrollState = rememberScrollState()
-        val screenModifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
         Column(
             modifier = if (fullscreen) {
                 screenModifier.displayCutoutPadding()
