@@ -1,5 +1,6 @@
 package it.mediapp.android
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -100,11 +103,12 @@ internal fun LazyListScope.remoteSearchItems(
         }
         items(report.results, key = { "remote-search-result:${it.pageUrl}" }) { result ->
             val url = result.pageUrl.toString()
-            val showDetails = state.catalog != null || result.directVideo || result.episodes.isNotEmpty()
+            val playFromCatalog = state.catalog != null || result.catalogPlayback
+            val showDetails = playFromCatalog || result.directVideo || result.episodes.isNotEmpty()
             SearchResultCard(
                 result, {
                     if (result.directVideo) onPlayDeclaredVideo(result)
-                    else if (state.catalog != null) onPlayCatalogItem(url)
+                    else if (playFromCatalog) onPlayCatalogItem(url)
                     else onOpen(url)
                 },
                 library.firstOrNull { it.url == url },
@@ -220,6 +224,8 @@ private fun SearchResultCard(
         }
     }
     if (showCatalogDetails && detailsOpen) {
+        val context = LocalContext.current
+        val uriHandler = LocalUriHandler.current
         AlertDialog(
             onDismissRequest = { detailsOpen = false },
             title = { Text(result.title) },
@@ -229,11 +235,24 @@ private fun SearchResultCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     result.year?.let { Text(stringResource(R.string.search_catalog_year, it)) }
-                    Text(
-                        result.description ?: stringResource(R.string.search_catalog_no_description),
-                        maxLines = 12,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (result.description != null || !result.catalogPlayback) {
+                        Text(
+                            result.description ?: stringResource(R.string.search_catalog_no_description),
+                            maxLines = 12,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (result.catalogPlayback) {
+                        TextButton(onClick = {
+                            try {
+                                uriHandler.openUri(result.pageUrl.toString())
+                            } catch (_: IllegalArgumentException) {
+                                Toast.makeText(context, R.string.search_catalog_source_unavailable, Toast.LENGTH_SHORT).show()
+                            }
+                        }) {
+                            Text(stringResource(R.string.search_catalog_original_source))
+                        }
+                    }
                     result.episodes.forEachIndexed { index, episode ->
                         if (index == 0 || result.episodes[index - 1].season != episode.season) {
                             Text(

@@ -38,6 +38,7 @@ internal data class SearchResult(
     val posterUrl: HttpUrl? = null,
     val directVideo: Boolean = false,
     val episodes: List<CatalogEpisode> = emptyList(),
+    val catalogPlayback: Boolean = false,
 )
 
 internal data class CatalogEpisode(val season: Int, val number: Int, val title: String, val videoUrl: HttpUrl)

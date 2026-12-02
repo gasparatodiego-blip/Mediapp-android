@@ -65,6 +65,35 @@ class CatalogJourneyTest {
         awaitPlayback(link, TITLE)
     }
 
+    @Test fun searchesCommonsAndPlaysItsVerifiedWebm() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://commons.wikimedia.org/"))
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        val field = hasSetTextAction() and hasText(label(R.string.search_query))
+        content.performScrollToNode(field)
+        compose.onNode(field).performTextInput("ripresa")
+        val searchTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_search))
+        compose.onNode(searchTab).performClick()
+        content.performScrollToNode(hasText(label(R.string.search_submit)))
+        compose.onNodeWithText(label(R.string.search_submit)).performClick()
+        awaitCatalog(search, COMMONS_TITLE)
+        val card = hasTestTag("remote-search-result:$COMMONS_PAGE")
+        content.performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText(COMMONS_TITLE)).performClick()
+        compose.onNodeWithText(label(R.string.search_catalog_play)).performClick()
+        awaitPlayback(link, COMMONS_TITLE)
+        assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
+    }
+
     @Test fun browsesAFeedResumesTheQueueAndPlaysTheNextEpisode() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
@@ -264,8 +293,9 @@ class CatalogJourneyTest {
         private const val MILESTONE_TIMEOUT_MS = 45_000L
 
         fun fixtureClient(): OkHttpClient {
-            val media = InstrumentationRegistry.getInstrumentation().context.assets
-                .open("player-tracks.mp4").use { it.readBytes() }
+            val assets = InstrumentationRegistry.getInstrumentation().context.assets
+            val media = assets.open("player-tracks.mp4").use { it.readBytes() }
+            val webm = assets.open("commons-test-pattern.webm").use { it.readBytes() }
             return OkHttpClient.Builder().addInterceptor { chain ->
                 val request = chain.request()
                 val url = request.url
@@ -281,13 +311,16 @@ class CatalogJourneyTest {
                         .toResponseBody("text/html".toMediaType())
                     "/metadata/phase6-film" -> ARCHIVE_ITEM.toResponseBody("application/json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
-                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4" -> {
+                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.mp4", "/seconda.mp4", COMMONS_UPLOAD_PATH -> {
+                        val isWebm = url.encodedPath == COMMONS_UPLOAD_PATH
+                        val bytes = if (isWebm) webm else media
                         val first = request.header("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toIntOrNull()
                         if (first != null) {
                             response.code(206)
-                            response.header("Content-Range", "bytes $first-${media.lastIndex}/${media.size}")
+                            response.header("Content-Range", "bytes $first-${bytes.lastIndex}/${bytes.size}")
                         }
-                        media.copyOfRange(first ?: 0, media.size).toResponseBody("video/mp4".toMediaType())
+                        val mime = if (isWebm) "video/webm" else "video/mp4"
+                        bytes.copyOfRange(first ?: 0, bytes.size).toResponseBody(mime.toMediaType())
                     }
                     else -> error("Unexpected fixture request: ${url.host}${url.encodedPath}")
                 }
@@ -316,10 +349,13 @@ class CatalogJourneyTest {
             {"identifier":"phase6-film","title":"Film di collaudo","description":"<b>Trama di collaudo</b>","year":1935,
              "licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"}]}}
         """
+        private const val COMMONS_TITLE = "Altra ripresa.webm"
+        private const val COMMONS_PAGE = "https://commons.wikimedia.org/wiki/File:Altra_ripresa.webm"
+        private const val COMMONS_UPLOAD_PATH = "/wikipedia/commons/a/ab/Altra_ripresa.webm"
         const val COMMONS_JSON = """
-          {"query":{"pages":[{"ns":6,"index":1,"title":"File:Altra ripresa.mp4",
-            "canonicalurl":"https://commons.wikimedia.org/wiki/File:Altra_ripresa.mp4",
-            "imageinfo":[{"mime":"video/mp4","extmetadata":{
+          {"query":{"pages":[{"ns":6,"index":1,"title":"File:$COMMONS_TITLE",
+            "canonicalurl":"$COMMONS_PAGE",
+            "imageinfo":[{"mime":"video/webm","url":"https://upload.wikimedia.org$COMMONS_UPLOAD_PATH","extmetadata":{
               "Restrictions":{"value":""},"LicenseShortName":{"value":"CC0"}}}]}]}}
         """
     }

@@ -73,7 +73,13 @@ internal class LinkViewModel(
 
     fun openSavedLink(input: String) {
         val episodes = library?.episodeQueueFor(input).orEmpty()
-        if (episodes.isEmpty()) openLink(input) else openEpisodes(episodes)
+        val page = MediaUrlPolicy.parse(input)
+        val catalog = catalogResolver as? CatalogMediaResolver
+        when {
+            episodes.isNotEmpty() -> openEpisodes(episodes)
+            page != null && catalog?.canReopenItem(page) == true -> openCatalogLink(input)
+            else -> openLink(input)
+        }
     }
 
     fun openCatalogLink(input: String) {

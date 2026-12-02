@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Mediapp</string>
-    <string name="link_instruction">Incolla un link HTTPS diretto oppure a una pagina con un video che sei autorizzato a riprodurre. Formati: MP4, HLS e DASH.</string>
+    <string name="link_instruction">Incolla un link HTTPS diretto oppure a una pagina con un video che sei autorizzato a riprodurre. Formati: MP4, WebM, HLS e DASH.</string>
+    <string name="search_catalog_original_source">Pagina originale e licenza</string>
+    <string name="search_catalog_source_unavailable">Impossibile aprire la pagina originale.</string>
     <string name="video_url">URL del video</string>
     <string name="analyze">Analizza link</string>
     <string name="analyzing">Verifica del video in corso</string>

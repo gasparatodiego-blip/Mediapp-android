@@ -37,12 +37,13 @@ internal fun createMediaSource(video: MediaResolution.Video, client: OkHttpClien
                 MediaFormat.MP4 -> MimeTypes.VIDEO_MP4
                 MediaFormat.HLS -> MimeTypes.APPLICATION_M3U8
                 MediaFormat.DASH -> MimeTypes.APPLICATION_MPD
+                MediaFormat.WEBM -> MimeTypes.VIDEO_WEBM
             },
         )
         .build()
     val retryPolicy = PlaybackRetry()
     return when (video.format) {
-        MediaFormat.MP4 -> ProgressiveMediaSource.Factory(dataSource)
+        MediaFormat.MP4, MediaFormat.WEBM -> ProgressiveMediaSource.Factory(dataSource)
             .setLoadErrorHandlingPolicy(retryPolicy)
             .createMediaSource(item)
         MediaFormat.HLS -> HlsMediaSource.Factory(dataSource)
