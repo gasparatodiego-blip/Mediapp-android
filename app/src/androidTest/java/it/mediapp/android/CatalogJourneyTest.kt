@@ -42,6 +42,7 @@ import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Dns
@@ -296,12 +297,12 @@ class CatalogJourneyTest {
         }
     }
 
-    @Test fun distinguishesHtmlVideoFormatsAndPlaysWebmWithGenericMime() {
+    @Test fun distinguishesHtmlVideoFormatsAndRetriesTheSelectedWebm() {
         val url = "https://publisher.example/formats-demo.html"
         val title = "Video WebM autorizzato"
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        val client = fixtureClient()
+        val client = fixtureClient(failFirstGenericWebm = true)
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
         val providers = publicSearchProviders(client)
@@ -320,6 +321,11 @@ class CatalogJourneyTest {
         compose.onNodeWithText(mp4).assertExists()
         compose.onNodeWithText(unknown).assertExists()
         webmButton.performScrollTo().performClick()
+        val retry = compose.onNodeWithText(label(R.string.retry_playback))
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { retry.fetchSemanticsNode() }.isSuccess }
+        compose.onNodeWithText(label(R.string.error_network)).assertExists()
+        compose.onNodeWithText(mp4).assertExists()
+        retry.performScrollTo().performClick()
         awaitPlayback(link, title)
         assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
         assertEquals("https://publisher.example/generic.webm", link.state.value.video?.url.toString())
@@ -859,7 +865,8 @@ class CatalogJourneyTest {
         private const val QA_TAG = "MediappCatalogQA"
         private const val MILESTONE_TIMEOUT_MS = 45_000L
 
-        fun fixtureClient(includeCommonsVariant: Boolean = false): OkHttpClient {
+        fun fixtureClient(includeCommonsVariant: Boolean = false, failFirstGenericWebm: Boolean = false): OkHttpClient {
+            val failWebm = AtomicBoolean(failFirstGenericWebm)
             val assets = InstrumentationRegistry.getInstrumentation().context.assets
             val media = assets.open("player-tracks.mp4").use { it.readBytes() }
             val webm = assets.open("commons-test-pattern.webm").use { it.readBytes() }
@@ -879,6 +886,9 @@ class CatalogJourneyTest {
                 val request = chain.request()
                 val url = request.url
                 val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+                if (url.encodedPath == "/generic.webm" && failWebm.compareAndSet(true, false)) {
+                    return@addInterceptor response.code(503).body(ByteArray(0).toResponseBody()).build()
+                }
                 val body = when (url.encodedPath) {
                     "/raw/example" -> ("https://archive.org/details/prelinger\nhttps://commons.wikimedia.org/\n" +
                         "https://commons.wikimedia.org").toResponseBody("text/plain".toMediaType())
