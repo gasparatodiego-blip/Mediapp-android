@@ -56,7 +56,7 @@
     <string name="hub_welcome_body">Cerca nelle sorgenti configurate, apri un link o ritrova i video che hai salvato.</string>
     <string name="hub_paste">Incolla link</string>
     <string name="hub_recent">Ultimi video aperti</string>
-    <string name="hub_explore">Esplora sorgenti</string>
+    <string name="home_all_sources">Vedi tutte</string>
     <string name="hub_quick">Azioni rapide</string>
     <string name="hub_configured">Sorgenti configurate</string>
     <string name="hub_providers">Provider di ricerca</string>

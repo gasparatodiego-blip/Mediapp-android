@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -70,6 +71,12 @@ class CatalogJourneyTest {
         val summary = compose.activity.getString(R.string.home_import_sources_result, 2, 1, 0, 0)
         content.performScrollToNode(hasText(summary))
         compose.onNodeWithText(summary).assertExists()
+
+        val homeTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_start))
+        compose.onNode(homeTab).performClick()
+        val homeSource = hasAnyAncestor(hasTestTag("home_saved_sources")) and hasText("archive.org")
+        compose.onNode(homeSource).assertIsDisplayed().performClick()
+        awaitCatalog(search, TITLE)
     }
 
     @Test fun addsCatalogThenChoosesAndPlaysAFilm() {
