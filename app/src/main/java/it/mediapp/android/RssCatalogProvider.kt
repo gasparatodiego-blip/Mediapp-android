@@ -33,17 +33,21 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             val mime = response.body?.contentType() ?: throw SearchUnsupportedException()
             when {
                 mime.isRssXml() -> CatalogEntryPoint.Feed(response.rssEntries())
-                mime.isHtml() -> CatalogEntryPoint.Website(response.declaredFeeds(source, mime))
+                mime.isHtml() -> CatalogEntryPoint.Website(response.declaredFeeds(mime))
                 else -> throw SearchUnsupportedException()
             }
         }
         if (first is CatalogEntryPoint.Feed) return first.entries
-        val feeds = (first as CatalogEntryPoint.Website).feeds
-        if (feeds.isEmpty()) throw SearchUnsupportedException()
+        val (localFeeds, externalFeeds) = (first as CatalogEntryPoint.Website).feeds
+            .partition { MediaUrlPolicy.sameOrigin(source, it) }
+        if (localFeeds.isEmpty()) {
+            externalFeeds.firstOrNull()?.let { throw ExternalCatalogFeedException(it) }
+            throw SearchUnsupportedException()
+        }
 
         var validFeed = false
         var lastFailure: IOException? = null
-        for (feed in feeds) {
+        for (feed in localFeeds.take(2)) {
             val entries = try {
                 client.readCatalogResponse(feed, RSS_MIME, origin) { response ->
                     response.checkCatalogResponse(source)
@@ -60,7 +64,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         throw lastFailure ?: SearchUnsupportedException()
     }
 
-    private fun Response.declaredFeeds(sourceUrl: HttpUrl, mime: MediaType): List<HttpUrl> {
+    private fun Response.declaredFeeds(mime: MediaType): List<HttpUrl> {
         val body = body ?: return emptyList()
         val source = body.source()
         source.request(MAX_HTML_HEAD_BYTES)
@@ -70,8 +74,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             .filter { it.attr("rel").split(Regex("\\s+")).any { token -> token.equals("alternate", ignoreCase = true) } }
             .filter { it.attr("type").substringBefore(';').trim().equals(RSS_MIME, ignoreCase = true) }
             .mapNotNull { MediaUrlPolicy.resolveReference(request.url, it.attr("href")) }
-            .filter { MediaUrlPolicy.sameOrigin(sourceUrl, it) }
-            .distinct().take(2).toList()
+            .distinct().toList()
     }
 
     private fun Response.rssEntries(): List<SearchResult> {
