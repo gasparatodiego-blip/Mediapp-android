@@ -19,6 +19,7 @@ internal data class HomeCatalogState(
     val loading: Boolean = false,
     val results: List<SearchResult> = emptyList(),
     val sourceReports: List<SearchSourceReport> = emptyList(),
+    val titlesBySource: Map<SavedSource, List<SearchResult>> = emptyMap(),
 )
 
 internal class SearchViewModel(private val coordinator: SearchCoordinator) : ViewModel() {
@@ -41,11 +42,15 @@ internal class SearchViewModel(private val coordinator: SearchCoordinator) : Vie
                 launch {
                     reports[index] = coordinator.browse(source)
                     val ready = reports.filterNotNull()
+                    val titlesBySource = ready.mapNotNull { report ->
+                        report.sources.singleOrNull()?.source?.let { it to report.results }
+                    }.toMap()
                     mutableHomeCatalog.value = HomeCatalogState(
                         activeSources = active,
                         loading = ready.size < active.size,
                         results = ready.flatMap(SearchReport::results).distinctBy(SearchResult::pageUrl),
                         sourceReports = ready.flatMap(SearchReport::sources),
+                        titlesBySource = titlesBySource,
                     )
                 }
             }

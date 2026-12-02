@@ -44,29 +44,33 @@ internal fun LazyListScope.homeCatalogItems(
     artworkClient: OkHttpClient?,
     onRetry: () -> Unit,
     onManageSources: () -> Unit,
+    onBrowseSource: (SavedSource) -> Unit,
     onSelect: (SearchResult) -> Unit,
 ) {
-    val (webPages, playable) = state.results.partition(SearchResult::webPage)
-    val (series, films) = playable.partition { it.episodes.isNotEmpty() }
+    val populatedSources = state.titlesBySource.filterValues { it.isNotEmpty() }
+    populatedSources.forEach { (source, entries) ->
+        item(key = "home-website:${source.url}") {
+            CatalogShelf(
+                stringResource(R.string.home_catalog_from_site, displayHost(source.url)), entries,
+                artworkClient, onSelect, modifier = Modifier.testTag("home-source-shelf:${source.url}"),
+                onBrowse = { onBrowseSource(source) },
+            )
+        }
+    }
+    val (series, films) = state.results.filterNot(SearchResult::webPage)
+        .partition { it.episodes.isNotEmpty() }
     if (films.isNotEmpty()) item(key = "home-catalog-films") {
         CatalogShelf(stringResource(R.string.home_catalog_films), films, artworkClient, onSelect)
     }
     if (series.isNotEmpty()) item(key = "home-catalog-series") {
         CatalogShelf(stringResource(R.string.home_catalog_series), series, artworkClient, onSelect)
     }
-    webPages.groupBy { it.pageUrl.host }.forEach { (host, entries) ->
-        item(key = "home-website:$host") {
-            CatalogShelf(stringResource(R.string.home_catalog_from_site, host), entries, artworkClient, onSelect)
-        }
-    }
-    val notices = state.sourceReports.filter { it.status != SearchSourceStatus.Found }
-    if (state.loading || state.results.isEmpty() || notices.isNotEmpty()) {
+    if (state.loading || state.results.isEmpty()) {
         item(key = "home-catalog-status") {
             val label = when {
                 state.activeSources.isEmpty() -> R.string.home_catalog_add_source
                 state.loading -> R.string.home_catalog_loading
-                state.results.isEmpty() -> R.string.home_catalog_empty
-                else -> R.string.search_source_status
+                else -> R.string.home_catalog_empty
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -76,7 +80,7 @@ internal fun LazyListScope.homeCatalogItems(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!state.loading) {
-                        val retry = notices.any {
+                        val retry = state.sourceReports.any {
                             it.status == SearchSourceStatus.NetworkError || it.status == SearchSourceStatus.Timeout
                         }
                         TextButton(onClick = if (retry) onRetry else onManageSources) {
@@ -87,9 +91,6 @@ internal fun LazyListScope.homeCatalogItems(
                 if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        items(notices, key = { "home-catalog-report:${it.source.url}" }) { report ->
-            SearchSourceStatusRow(report, catalog = true)
-        }
     }
 }
 
@@ -99,31 +100,42 @@ private fun CatalogShelf(
     results: List<SearchResult>,
     artworkClient: OkHttpClient?,
     onSelect: (SearchResult) -> Unit,
+    modifier: Modifier = Modifier,
+    onBrowse: (() -> Unit)? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.semantics { heading() },
-        )
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (onBrowse != null) {
+                TextButton(onClick = onBrowse) { Text(stringResource(R.string.home_see_all)) }
+            }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(results, key = { it.pageUrl.toString() }) { result ->
                 Card(
-                    modifier = Modifier.width(116.dp).testTag("home-poster:${result.pageUrl}"),
+                    modifier = Modifier.width(114.dp).testTag(
+                        if (onBrowse == null) "home-collection:${result.pageUrl}" else "home-poster:${result.pageUrl}",
+                    ),
+                    shape = RoundedCornerShape(12.dp),
                     onClick = { onSelect(result) },
                 ) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
-                        CinemaBackdrop(result, artworkClient)
-                        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+                            CinemaBackdrop(result, artworkClient, shade = false)
+                        }
+                        Column(Modifier.padding(8.dp)) {
                             Text(
                                 result.title,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                color = Color.White,
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             result.year?.let {
-                                Text(it.toString(), color = CinemaCaption, style = MaterialTheme.typography.labelSmall)
+                                Text(it.toString(), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -244,7 +256,7 @@ internal fun CinemaLibraryShelf(
 }
 
 @Composable
-private fun BoxScope.CinemaBackdrop(result: SearchResult?, artworkClient: OkHttpClient?) {
+private fun BoxScope.CinemaBackdrop(result: SearchResult?, artworkClient: OkHttpClient?, shade: Boolean = true) {
     Box(
         Modifier.matchParentSize().background(
             Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, CinemaShade)),
@@ -257,7 +269,7 @@ private fun BoxScope.CinemaBackdrop(result: SearchResult?, artworkClient: OkHttp
             CatalogPoster(artworkClient, poster, Modifier.matchParentSize(), ContentScale.Crop)
         }
     }
-    Box(
+    if (shade) Box(
         Modifier.matchParentSize().background(
             Brush.verticalGradient(0f to Color.Transparent, 0.4f to Color(0x30100D1A), 1f to CinemaShade),
         ),

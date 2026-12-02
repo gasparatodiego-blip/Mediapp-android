@@ -152,6 +152,9 @@ class CatalogJourneyTest {
         assertEquals(12_000L, library.entry(PAGE)?.positionMs)
         val content = compose.onNodeWithTag("mediapp_screen_content")
         val missingAdapter = hasText(label(R.string.home_catalog_source_unsupported))
+        compose.onNode(missingAdapter).assertDoesNotExist()
+        val sourcesTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_sources))
+        compose.onNode(sourcesTab).performClick()
         content.performScrollToNode(missingAdapter)
         compose.onNode(missingAdapter).assertIsDisplayed()
     }
@@ -174,6 +177,9 @@ class CatalogJourneyTest {
         assertTrue(search.canBrowse(library.sources.value.single()))
 
         val content = compose.onNodeWithTag("mediapp_screen_content")
+        val shelf = hasTestTag("home-source-shelf:https://publisher.example/rss-demo")
+        content.performScrollToNode(shelf)
+        compose.onNode(hasAnyAncestor(shelf) and hasText(label(R.string.home_see_all))).assertIsDisplayed()
         val page = hasTestTag("home-poster:https://publisher.example/episodes/42")
         content.performScrollToNode(page)
         compose.onNode(page).performClick()
@@ -200,9 +206,10 @@ class CatalogJourneyTest {
             val search = SearchViewModel(SearchCoordinator(providers))
             val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
             compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
-            val hero = compose.onNodeWithTag("home_hero_details")
-            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { hero.fetchSemanticsNode() }.isSuccess }
-            hero.performClick()
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.isNotEmpty() }
+            val poster = hasTestTag("home-poster:$PAGE")
+            compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(poster)
+            compose.onNode(poster).performClick()
             val overview = compose.onNodeWithText("Trama arricchita da TMDB")
             compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { overview.fetchSemanticsNode() }.isSuccess }
             overview.performScrollTo().assertIsDisplayed()
@@ -234,9 +241,10 @@ class CatalogJourneyTest {
             val search = SearchViewModel(SearchCoordinator(providers))
             val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
             compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
-            val hero = compose.onNodeWithTag("home_hero_details")
-            compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { hero.fetchSemanticsNode() }.isSuccess }
-            hero.performClick()
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.isNotEmpty() }
+            val poster = hasTestTag("home-poster:$PAGE")
+            compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(poster)
+            compose.onNode(poster).performClick()
             val trailer = compose.onNodeWithText("Trailer di collaudo")
             compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { trailer.fetchSemanticsNode() }.isSuccess }
             trailer.performScrollTo().performClick()
@@ -340,11 +348,12 @@ class CatalogJourneyTest {
         val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
         compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
 
-        val picture = compose.onNode(
-            hasAnyAncestor(hasTestTag("home_hero")) and hasTestTag("catalog_poster_image"), useUnmergedTree = true,
-        )
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.isNotEmpty() }
+        val poster = hasTestTag("home-poster:$PAGE")
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(poster)
+        val picture = compose.onNode(hasAnyAncestor(poster) and hasTestTag("catalog_poster_image"), useUnmergedTree = true)
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { picture.fetchSemanticsNode() }.isSuccess }
-        compose.onNodeWithTag("home_hero_details").performClick()
+        compose.onNode(poster).performClick()
         compose.onNodeWithText("Trama di collaudo").assertExists()
         compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
         awaitPlayback(link, TITLE)
