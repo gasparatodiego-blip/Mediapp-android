@@ -701,7 +701,7 @@ class CatalogJourneyTest {
         assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
     }
 
-    @Test fun playsAnM4vAttachmentFromItsCatalog() {
+    @Test fun playsASecondVideoAttachmentFromTheNextJsonFeedPage() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
         val client = fixtureClient()
@@ -714,12 +714,16 @@ class CatalogJourneyTest {
 
         compose.runOnIdle { check(library.addSource("https://publisher.example/m4v-catalog.json")) }
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.pageUrl.toString() == mediaUrl } }
+        assertEquals(
+            listOf("https://publisher.example/fixture-unavailable.mp4", mediaUrl),
+            search.homeCatalog.value.results.map { it.pageUrl.toString() },
+        )
         val card = hasTestTag("home-poster:$mediaUrl")
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
         compose.onNode(card).performClick()
         compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
 
-        awaitPlayback(link, "Film M4V")
+        awaitPlayback(link, "Film M4V · Copia M4V")
         assertEquals(MediaFormat.MP4, link.state.value.video?.format)
         assertEquals(mediaUrl, link.state.value.video?.url.toString())
     }
@@ -1060,6 +1064,9 @@ class CatalogJourneyTest {
                 if (url.encodedPath == "/generic.webm" && failWebm.compareAndSet(true, false)) {
                     return@addInterceptor response.code(503).body(ByteArray(0).toResponseBody()).build()
                 }
+                if (url.encodedPath == "/fixture-unavailable.mp4") {
+                    return@addInterceptor response.code(404).body(ByteArray(0).toResponseBody()).build()
+                }
                 val body = when (url.encodedPath) {
                     "/raw/example" -> ("https://archive.org/details/prelinger\nhttps://commons.wikimedia.org/\n" +
                         "https://commons.wikimedia.org").toResponseBody("text/plain".toMediaType())
@@ -1121,8 +1128,12 @@ class CatalogJourneyTest {
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
                     "/serie-3.json" -> SERIES_THIRD_PAGE.toResponseBody("application/feed+json".toMediaType())
-                    "/m4v-catalog.json" -> """{"version":"https://jsonfeed.org/version/1.1","items":[
-                        {"id":"1","title":"Film M4V","attachments":[{"url":"https://publisher.example/fixture.m4v","mime_type":"video/x-m4v"}]}
+                    "/m4v-catalog.json" -> """{"version":"https://jsonfeed.org/version/1.1","items":[],"next_url":"m4v-catalog-2.json"}"""
+                        .toResponseBody("application/feed+json".toMediaType())
+                    "/m4v-catalog-2.json" -> """{"version":"https://jsonfeed.org/version/1.1","items":[
+                        {"id":"1","title":"Film M4V","attachments":[
+                            {"url":"https://publisher.example/fixture-unavailable.mp4","mime_type":"video/mp4"},
+                            {"url":"https://publisher.example/fixture.m4v","mime_type":"video/x-m4v","title":"Copia M4V"}]}
                         ]}""".toResponseBody("application/feed+json".toMediaType())
                     "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/download/phase6-film/fallback.mp4",
                     "/fixture.m4v", "/prima.webm", "/generic.webm", "/seconda.mp4",

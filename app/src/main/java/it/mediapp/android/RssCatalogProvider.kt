@@ -18,8 +18,6 @@ import org.jsoup.parser.Parser
 private const val MAX_FEED_BYTES = 256L * 1024
 private const val MAX_FEED_ENTRIES = 120
 private const val MAX_ATOM_PAGES = 3
-private const val MAX_ATOM_ENTRY_TITLE_LENGTH = 100
-private const val MAX_ATOM_CLIP_LABEL_LENGTH = 32
 private const val FEED_REQUEST_BUDGET_MS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_000L
 private const val MAX_HTML_HEAD_BYTES = 128L * 1024
 private const val RSS_MIME = "application/rss+xml"
@@ -199,25 +197,12 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             .filter { it.atomRelation() == "enclosure" && it.attr("type").substringBefore(';').trim().lowercase() in VIDEO_FEED_MIME_TYPES }
             .mapNotNull { link -> link.atomLink(base)?.let { it to sanitizeWebPageTitle(link.attr("title")) } }
             .distinctBy { (url, _) -> url }.take(MAX_FEED_ENTRIES).toList()
-        if (videos.size == 1) return listOf(SearchResult(title, videos.single().first, directVideo = true))
-        if (videos.isNotEmpty()) return atomVideoResults(title, videos)
+        if (videos.isNotEmpty()) return titledVideoAttachments(title, videos).map { (url, label) ->
+            SearchResult(label, url, directVideo = true)
+        }
         val page = links.asSequence().filter { it.atomRelation() == "alternate" }
             .mapNotNull { it.atomLink(base) }.firstOrNull { MediaUrlPolicy.sameOrigin(feedUrl, it) }
         return page?.let { listOf(SearchResult(title, it, webPage = true)) }.orEmpty()
-    }
-
-    private fun atomVideoResults(title: String, videos: List<Pair<HttpUrl, String?>>): List<SearchResult> {
-        val entryTitle = title.take(MAX_ATOM_ENTRY_TITLE_LENGTH).trimEnd(Char::isHighSurrogate).trimEnd()
-        val labels = videos.map { (url, title) ->
-            (title ?: sanitizeWebPageTitle(url.pathSegments.last()) ?: url.host)
-                .take(MAX_ATOM_CLIP_LABEL_LENGTH).trimEnd(Char::isHighSurrogate).trimEnd()
-        }
-        val labelCounts = labels.groupingBy { it }.eachCount()
-        return videos.mapIndexed { index, (url, _) ->
-            val label = labels[index]
-            val clip = if (labelCounts.getValue(label) > 1) "$label (${index + 1})" else label
-            SearchResult("$entryTitle · $clip", url, directVideo = true)
-        }
     }
 
     private fun Element.isAtom(name: String): Boolean = tag().namespace() == ATOM_NAMESPACE && tag().localName() == name

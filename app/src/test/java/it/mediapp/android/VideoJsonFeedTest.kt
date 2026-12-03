@@ -45,6 +45,38 @@ class VideoJsonFeedTest {
         assertTrue(report.results.single().directVideo)
     }
 
+    @Test fun listsDistinctPlayableAttachmentsOfAFilmOnTheNextPage() = runBlocking {
+        val first = "https://media.example/indisponibile.mp4".toHttpUrl()
+        val second = "https://media.example/disponibile.m4v".toHttpUrl()
+        val provider = coordinator(mapOf(
+            FIRST_PAGE to page(SECOND_PAGE),
+            SECOND_PAGE to page(items = """{"id":"1","title":"Pellicola","attachments":[
+                {"url":"$first","mime_type":"video/mp4"},
+                {"url":"https://media.example/document.pdf","mime_type":"application/pdf"},
+                {"url":"$second","mime_type":"video/x-m4v","title":"Copia accessibile"},
+                {"url":"$second","mime_type":"video/mp4"}]}
+            """),
+        ))
+        val source = SavedSource(FIRST_PAGE)
+        val report = provider.browse(source)
+
+        assertEquals(listOf(first, second), report.results.map(SearchResult::pageUrl))
+        assertEquals(listOf("Pellicola · indisponibile.mp4", "Pellicola · Copia accessibile"), report.results.map(SearchResult::title))
+        assertTrue(report.results.all(SearchResult::directVideo))
+        assertEquals(report.results, provider.search("Pellicola", listOf(source)).results)
+    }
+
+    @Test fun searchesTheFullFilmTitleWhenAttachmentLabelsAreShorter() = runBlocking {
+        val title = "Una storia ".repeat(10) + "Finale speciale"
+        val provider = coordinator(page(items = """{"id":"1","title":"$title","attachments":[
+            {"url":"https://media.example/film.mp4","mime_type":"video/mp4"},
+            {"url":"https://media.example/film.webm","mime_type":"video/webm"}]}
+        """))
+        val source = SavedSource(FIRST_PAGE)
+
+        assertEquals(2, provider.search("Finale speciale", listOf(source)).results.size)
+    }
+
     @Test fun discoversJsonFeedWithoutAFileExtensionAndSearchesItsEpisodes() = runBlocking {
         val website = "https://publisher.example/catalog"
         val feed = "https://publisher.example/catalog/feed"
