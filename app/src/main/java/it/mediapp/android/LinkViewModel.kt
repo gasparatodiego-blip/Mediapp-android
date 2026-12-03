@@ -49,7 +49,9 @@ internal class LinkViewModel(
     private val mutableState = MutableStateFlow(LinkState())
     val state = mutableState.asStateFlow()
     private var analysis: Job? = null
-    private var catalogItem = false
+    private enum class CatalogMode { None, Explicit, Saved }
+
+    private var catalogMode = CatalogMode.None
     private var declaredVideoTitle: String? = null
     private var episodeQueue = emptyList<CatalogEpisode>()
     private data class PlaybackBookmarkKey(
@@ -61,7 +63,7 @@ internal class LinkViewModel(
 
     fun edit(input: String) {
         analysis?.cancel()
-        catalogItem = false
+        catalogMode = CatalogMode.None
         declaredVideoTitle = null
         episodeQueue = emptyList()
         mutableState.value = LinkState(input)
@@ -74,12 +76,21 @@ internal class LinkViewModel(
 
     fun openSavedLink(input: String) {
         val episodes = library?.episodeQueueFor(input).orEmpty()
-        if (episodes.isEmpty()) openLink(input) else openEpisodes(episodes)
+        if (episodes.isNotEmpty()) {
+            openEpisodes(episodes)
+            return
+        }
+        edit(input)
+        val page = MediaUrlPolicy.parse(input)
+        if (page != null && (catalogResolver as? CatalogMediaResolver)?.supportsSavedItem(page) == true) {
+            catalogMode = CatalogMode.Saved
+        }
+        analyze()
     }
 
     fun openCatalogLink(input: String) {
         edit(input)
-        catalogItem = true
+        catalogMode = CatalogMode.Explicit
         analyze()
     }
 
@@ -107,20 +118,26 @@ internal class LinkViewModel(
         }
         mutableState.value = LinkState(input, analyzing = true)
         val title = declaredVideoTitle
+        val mode = catalogMode
         val sourceResolver = when {
-            catalogItem -> catalogResolver
+            mode != CatalogMode.None -> catalogResolver
             title != null -> directResolver
             (catalogResolver as? CatalogMediaResolver)?.supportsLinkedItem(url) == true -> catalogResolver
             else -> resolver
         }
         analysis = viewModelScope.launch {
-            val resolution = sourceResolver.resolve(url)
+            val initialResolution = sourceResolver.resolve(url)
+            val resolution = if (mode == CatalogMode.Saved && initialResolution == MediaResolution.Unsupported) {
+                resolver.resolve(url)
+            } else initialResolution
             val discovery = if (!allowInitialBrowserFallback && resolution == MediaResolution.PageProbeDenied) {
                 LinkState(input, error = LinkError.AccessDenied)
             } else {
                 resolution.toState(input, url, title)
             }
-            mutableState.value = preferredCandidate(discovery)?.let {
+            val suggested = (resolution as? MediaResolution.Candidates)?.preferredUrl
+            val candidate = preferredCandidate(discovery) ?: suggested?.takeIf { it in discovery.candidates }
+            mutableState.value = candidate?.let {
                 resolveCandidate(it, discovery)
             } ?: discovery
         }
