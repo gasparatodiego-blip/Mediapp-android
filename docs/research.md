@@ -234,6 +234,8 @@ La libreria conserva le dieci code di episodi salvate più di recente, ciascuna 
 
 Se un aggiornamento della coda non può essere salvato, la voce dell’episodio concluso permette ancora di riprendere dal successivo finché una coda valida è disponibile soltanto tramite quella voce.
 
+A fine episodio, le code salvate che iniziano con lo stesso URL, stagione e numero di episodio avanzano alla voce seguente già salvata. Se non restano episodi, il riferimento alla coda viene rimosso. La coda attiva può avere URL temporanei, che restano esclusi dal salvataggio.
+
 ### Cataloghi Atom autorizzati
 
 Mediapp riconosce i feed Atom configurati direttamente o dichiarati da una pagina HTTPS con un link `rel=alternate`. Usa gli allegati video `enclosure` con un tipo supportato e mantiene i collegamenti alle pagine della stessa origine del feed. La risoluzione delle URL relative rispetta `xml:base`. I feed dichiarati su un altro dominio richiedono la configurazione separata prevista per RSS. La riproduzione passa dalla sonda HTTPS e da Media3. [RFC 4287](https://www.rfc-editor.org/rfc/rfc4287.html)

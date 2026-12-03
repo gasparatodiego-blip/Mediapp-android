@@ -67,12 +67,7 @@ internal class MediappLibrary(
     ) {
         val anchor = resumeFrom?.let(::storableUrl) ?: return
         val sanitized = episodes.takeIf { it.size <= MAX_STORED_EPISODES }
-            ?.mapNotNull { episode ->
-                if (episode.season < 1 || episode.number < 1) return@mapNotNull null
-                val url = storableUrl(episode.videoUrl.toString()) ?: return@mapNotNull null
-                val title = sanitizeWebPageTitle(episode.title) ?: return@mapNotNull null
-                episode.copy(title = title, videoUrl = url.toHttpUrl())
-            }
+            ?.mapNotNull(::storableEpisode)
             ?.takeIf { it.size == episodes.size }
             .orEmpty()
         val snapshot = sanitized.takeIf { it.isNotEmpty() }?.let { StoredEpisodeQueue(anchor, it) }
@@ -83,7 +78,30 @@ internal class MediappLibrary(
             if (it.resumeFrom == anchor) replaceAtAnchor
             else canRetireTransition && it.episodes.first().videoUrl.toString() == anchor
         }
-        val updated = (retained + listOfNotNull(snapshot)).takeLast(MAX_STORED_QUEUES)
+        persistEpisodeQueues((retained + listOfNotNull(snapshot)).takeLast(MAX_STORED_QUEUES))
+    }
+
+    @Synchronized
+    fun completeEpisode(completed: CatalogEpisode) {
+        val completedUrl = storableUrl(completed.videoUrl.toString()) ?: return
+        persistEpisodeQueues(storedEpisodeQueues.mapNotNull { queue ->
+            val first = queue.episodes.first()
+            if (first.videoUrl.toString() != completedUrl || first.season != completed.season || first.number != completed.number) {
+                return@mapNotNull queue
+            }
+            val remaining = queue.episodes.drop(1)
+            remaining.takeIf { it.isNotEmpty() }?.let { queue.copy(episodes = it) }
+        })
+    }
+
+    private fun storableEpisode(episode: CatalogEpisode): CatalogEpisode? {
+        if (episode.season < 1 || episode.number < 1) return null
+        val url = storableUrl(episode.videoUrl.toString()) ?: return null
+        val title = sanitizeWebPageTitle(episode.title) ?: return null
+        return episode.copy(title = title, videoUrl = url.toHttpUrl())
+    }
+
+    private fun persistEpisodeQueues(updated: List<StoredEpisodeQueue>) {
         if (storedEpisodeQueues == updated) return
         write(EPISODE_QUEUES_KEY, updated.joinToString("\n\n") { queue ->
             queue.episodes.joinToString("\n", prefix = "${queue.resumeFrom}\n") { episode ->

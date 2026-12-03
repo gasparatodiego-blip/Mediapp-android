@@ -230,6 +230,37 @@ class LinkViewModelTest {
         assertEquals(secondSeries, openModel().library?.episodeQueueFor(secondSeries.first().videoUrl.toString()))
     }
 
+    @Test fun completionAdvancesSavedHistoryWhenTheCurrentQueueCannotBeSaved() {
+        val storage = mutableMapOf<String, String>()
+        val previous = "https://example.com/previous.mp4"
+        val second = CatalogEpisode(1, 2, "Seconda", "https://example.com/second.mp4".toHttpUrl())
+        val savedThird = CatalogEpisode(1, 3, "Terza", "https://example.com/third.mp4".toHttpUrl())
+        val temporary = savedThird.copy(videoUrl = "https://example.com/third.mp4?fixture=temporary".toHttpUrl())
+        val unrelated = second.copy(number = 4, title = "Altro episodio")
+        val otherAnchor = "https://other.example/previous.mp4"
+        val exhaustedAnchor = "https://example.com/other-previous.mp4"
+        fun newLibrary() = MediappLibrary(storage::get) { key, value -> storage[key] = value }
+        val library = newLibrary()
+        library.saveEpisodeQueue(listOf(second, savedThird), previous)
+        library.saveEpisodeQueue(listOf(second), exhaustedAnchor)
+        library.saveEpisodeQueue(listOf(unrelated), otherAnchor)
+        val direct = resolving { MediaResolution.Video(it, MediaFormat.MP4) }
+        val model = LinkViewModel(direct, direct, library)
+
+        model.openEpisodes(listOf(second.copy(title = "Seconda, aggiornata"), temporary))
+        val playback = model.state.value
+        model.playbackStarted(playback)
+        assertEquals(listOf(second, savedThird), library.episodeQueueFor(previous))
+        model.playbackCompleted(playback)
+
+        val reopened = newLibrary()
+        assertEquals(temporary.videoUrl, model.state.value.video?.url)
+        assertEquals(listOf(savedThird), reopened.episodeQueueFor(previous))
+        assertTrue(reopened.episodeQueueFor(exhaustedAnchor).isEmpty())
+        assertEquals(listOf(unrelated), reopened.episodeQueueFor(otherAnchor))
+        assertTrue(storage.values.none { "fixture=temporary" in it })
+    }
+
     @Test fun aQueueWithATemporaryUrlIsNeverWrittenToTheLibrary() {
         val storage = mutableMapOf<String, String>()
         val episodes = listOf(

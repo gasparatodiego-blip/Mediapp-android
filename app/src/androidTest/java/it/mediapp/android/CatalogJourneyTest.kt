@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -761,6 +762,44 @@ class CatalogJourneyTest {
 
         awaitPlayback(link, "Seconda")
         assertEquals(next.videoUrl, link.state.value.video?.url)
+        assertTrue(storage.all.values.none { it.toString().contains("fixture=temporary") })
+    }
+
+    @Test fun reopensTheRemainingQueueAfterCompletingAnEpisodeWithTemporarySuccessor() {
+        val window = compose.activity.window
+        val storage = compose.activity.getSharedPreferences("catalog_complete_transition_test", Context.MODE_PRIVATE)
+        storage.edit().clear().commit()
+        fun library() = MediappLibrary({ name -> storage.getString(name, null) }) { name, value ->
+            storage.edit().putString(name, value).apply()
+        }
+        val previous = "https://publisher.example/prima.webm"
+        val second = CatalogEpisode(1, 2, "Seconda", "https://publisher.example/seconda.mp4".toHttpUrl())
+        val third = CatalogEpisode(1, 3, "Terza", "https://publisher.example/fixture.mp4".toHttpUrl())
+        val temporary = third.copy(videoUrl = "https://publisher.example/fixture.mp4?fixture=temporary".toHttpUrl())
+        val initialLibrary = library()
+        initialLibrary.saveEpisodeQueue(listOf(second, third), previous)
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val initial = LinkViewModel(resolver, direct, initialLibrary)
+        var model by mutableStateOf(initial)
+        compose.runOnUiThread { initial.openEpisodes(listOf(second, temporary)) }
+        compose.setContent {
+            key(model) { MediappScreen(model, search, SourceScanner(resolver), client, window) }
+        }
+
+        awaitPlayback(initial, "Seconda")
+        compose.runOnUiThread { requireNotNull(playerView(window.decorView)?.player).apply { seekTo(duration - 150) } }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { initial.state.value.input == temporary.videoUrl.toString() }
+
+        val reopened = LinkViewModel(resolver, direct, library())
+        compose.runOnIdle {
+            reopened.openSavedLink(previous)
+            model = reopened
+        }
+        awaitPlayback(reopened, "Terza")
+        assertEquals(third.videoUrl, reopened.state.value.video?.url)
         assertTrue(storage.all.values.none { it.toString().contains("fixture=temporary") })
     }
 
