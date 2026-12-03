@@ -19,6 +19,65 @@ import org.junit.Test
 class RssCatalogProviderTest {
     private val source = SavedSource("https://publisher.example/")
 
+    @Test fun prefersADiscoveredVideoFeedAndKeepsArticlesWhenItFails() = runBlocking {
+        for (videoFeedAvailable in listOf(true, false)) {
+            val requests = mutableListOf<String>()
+            val client = fixture(requests) { path ->
+                when (path) {
+                    "/" -> """<head>
+                        <link rel="alternate" type="application/rss+xml" href="/articles">
+                        <link rel="alternate" type="application/feed+json" href="/videos">
+                        </head>""" to "text/html"
+                    "/articles" -> """<rss><channel><item><title>Articolo</title><link>/documento</link></item></channel></rss>""" to "application/rss+xml"
+                    else -> {
+                        if (!videoFeedAvailable) throw IOException("Fixture video feed unavailable")
+                        """{"version":"https://jsonfeed.org/version/1.1","items":[
+                            {"title":"Film","attachments":[{"url":"https://publisher.example/film.mp4","mime_type":"video/mp4"}]}
+                            ]}""" to "application/feed+json"
+                    }
+                }
+            }
+            val coordinator = SearchCoordinator(publicSearchProviders(client))
+
+            val report = coordinator.browse(source)
+
+            assertEquals(listOf(source.url, "https://publisher.example/articles", "https://publisher.example/videos"), requests)
+            assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+            assertEquals(if (videoFeedAvailable) "Film" else "Articolo", report.results.single().title)
+            assertEquals(videoFeedAvailable, report.results.single().directVideo)
+        }
+    }
+
+    @Test fun keepsVideoFromTheSecondFeedWhenItsContinuationStalls() = runBlocking {
+        val requests = mutableListOf<String>()
+        val release = CountDownLatch(1)
+        val client = fixture(requests) { path ->
+            when (path) {
+                "/" -> """<head>
+                    <link rel="alternate" type="application/rss+xml" href="/articles">
+                    <link rel="alternate" type="application/feed+json" href="/videos">
+                    </head>""" to "text/html"
+                "/articles" -> """<rss><channel><item><title>Articolo</title><link>/documento</link></item></channel></rss>""" to "application/rss+xml"
+                "/videos" -> """{"version":"https://jsonfeed.org/version/1.1","next_url":"/next","items":[
+                    {"title":"Film","attachments":[{"url":"https://publisher.example/film.mp4","mime_type":"video/mp4"}]}
+                    ]}""" to "application/feed+json"
+                else -> {
+                    release.await(25, TimeUnit.SECONDS)
+                    throw IOException("Fixture continuation cancelled")
+                }
+            }
+        }
+        val report = try {
+            SearchCoordinator(publicSearchProviders(client)).browse(source)
+        } finally {
+            release.countDown()
+        }
+
+        assertEquals(listOf(source.url, "https://publisher.example/articles", "https://publisher.example/videos", "https://publisher.example/next"), requests)
+        assertEquals("Film", report.results.single().title)
+        assertTrue(report.results.single().directVideo)
+    }
+
     @Test fun discoversTheSameOriginFeedAndDistinguishesPosterAndVideoEnclosures() = runBlocking {
         val requests = mutableListOf<String>()
         val client = fixture(requests) { path ->
