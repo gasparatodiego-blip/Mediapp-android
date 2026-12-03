@@ -8,6 +8,22 @@ import org.junit.Test
 class WebSessionNavigationTest {
     private val page = "https://media.example.com/watch/page.html".toHttpUrl()
 
+    @Test fun offersNativeAnalysisAfterBrowserScanTimesOut() {
+        assertTrue(webSessionCanAnalyzeWithoutBrowser(false, R.string.web_session_scan_timeout))
+    }
+
+    @Test fun keepsNativeAnalysisAvailableAfterPageTimeoutOrRendererExit() {
+        assertTrue(webSessionCanAnalyzeWithoutBrowser(false, R.string.web_session_page_timeout))
+        assertTrue(webSessionCanAnalyzeWithoutBrowser(true, R.string.web_session_renderer_exited))
+    }
+
+    @Test fun doesNotOfferNativeAnalysisAfterAccessIsDenied() {
+        assertFalse(webSessionCanAnalyzeWithoutBrowser(false, R.string.web_session_access_denied))
+        assertFalse(webSessionCanAnalyzeWithoutBrowser(false, R.string.web_session_navigation_blocked))
+        assertFalse(webSessionCanAnalyzeWithoutBrowser(false, R.string.web_session_no_candidates))
+        assertFalse(webSessionCanAnalyzeWithoutBrowser(false, null))
+    }
+
     @Test fun permitsHttpsNavigationOnTheOriginalOrigin() {
         assertTrue(allowsWebSessionNavigation(page, "https://media.example.com/login"))
         assertTrue(allowsWebSessionNavigation(page, "https://media.example.com:443/watch/next?part=2"))

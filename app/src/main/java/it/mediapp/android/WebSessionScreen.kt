@@ -72,6 +72,9 @@ internal fun allowsWebSessionNavigation(initialPage: HttpUrl, destination: Strin
     return MediaUrlPolicy.sameOrigin(target, initialPage)
 }
 
+internal fun webSessionCanAnalyzeWithoutBrowser(rendererGone: Boolean, message: Int?): Boolean =
+    rendererGone || message == R.string.web_session_page_timeout || message == R.string.web_session_scan_timeout
+
 internal fun decodeWebSessionCandidates(raw: String?): List<HttpUrl> {
     if (raw == null || raw.length > MAX_SCAN_RESPONSE_LENGTH) return emptyList()
     val candidates = try {
@@ -214,7 +217,7 @@ internal fun WebSessionScreen(
                     }
                 }
             }
-            val canAnalyzeWithoutBrowser = state.rendererGone || state.message == R.string.web_session_page_timeout
+            val canAnalyzeWithoutBrowser = webSessionCanAnalyzeWithoutBrowser(state.rendererGone, state.message)
             if (canAnalyzeWithoutBrowser && onAnalyzeWithoutBrowser != null) {
                 val page = MediaUrlPolicy.parse(state.currentPage.substringBefore('#'))
                     ?.takeIf { MediaUrlPolicy.sameOrigin(pageUrl, it) }
