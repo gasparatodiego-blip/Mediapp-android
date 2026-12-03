@@ -87,6 +87,24 @@ class VideoJsonFeedTest {
         }
     }
 
+    @Test fun reportsContinuationFailureOnlyWhenNoMatchingVideoWasLoaded() = runBlocking {
+        val next = "\"next_url\":\"video-2.json\",\"items\":["
+        val source = SavedSource(FIRST_PAGE)
+        val collector = coordinator(
+            pages = mapOf(FIRST_PAGE to FEED.replace("\"items\":[", next)),
+            onRequest = { if (it == SECOND_PAGE) throw IOException("Fixture connection failed") },
+        )
+
+        assertEquals(SearchSourceStatus.Found, collector.browse(source).sources.single().status)
+        assertEquals(SearchSourceStatus.NetworkError, collector.search("Titolo assente", listOf(source)).sources.single().status)
+
+        val empty = coordinator(
+            pages = mapOf(FIRST_PAGE to page(SECOND_PAGE)),
+            onRequest = { if (it == SECOND_PAGE) throw IOException("Fixture connection failed") },
+        )
+        assertEquals(SearchSourceStatus.NetworkError, empty.browse(source).sources.single().status)
+    }
+
     @Test fun stopsAtACycleOrAnExternalContinuation() = runBlocking {
         for (continuation in listOf(FIRST_PAGE, "https://other.example/feed.json")) {
             val requests = mutableListOf<String>()
