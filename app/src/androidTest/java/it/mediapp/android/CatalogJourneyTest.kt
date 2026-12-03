@@ -3,6 +3,7 @@ package it.mediapp.android
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Process
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -729,10 +730,13 @@ class CatalogJourneyTest {
         assertEquals(mediaUrl, link.state.value.video?.url.toString())
     }
 
-    @Test fun resumesAnEpisodeAlternativeAfterRecreatingTheActivityAndReadingItsQueue() {
+    @Test fun resumesAnEpisodeAlternativeFromHistory() {
         val scenario = compose.activityRule.scenario
-        val storage = compose.activity.getSharedPreferences("episode_alternative_reopen_test", Context.MODE_PRIVATE)
-        check(storage.edit().clear().commit())
+        val phase = InstrumentationRegistry.getArguments().getString("episodeResumePhase")
+        require(phase == null || phase == "save" || phase == "resume") { "Unknown episodeResumePhase: $phase" }
+        val preferencesName = if (phase == null) "episode_alternative_reopen_test" else "episode_alternative_restart_test"
+        val storage = compose.activity.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        if (phase != "resume") check(storage.edit().clear().commit())
         val client = fixtureClient()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
@@ -755,37 +759,52 @@ class CatalogJourneyTest {
         }
         mountCatalog()
 
-        compose.runOnIdle { check(library.addSource("https://publisher.example/serie-varianti.json")) }
-        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.title == SERIES } }
-        val card = hasTestTag("home-poster:https://publisher.example/serie")
         val content = compose.onNodeWithTag("mediapp_screen_content")
-        content.performScrollToNode(card)
-        compose.onNode(card).performClick()
-        compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima")).performClick()
+        val savedPosition = if (phase == "resume") {
+            val savedPid = storage.getInt("fixture_pid", 0)
+            val currentPid = Process.myPid()
+            assertTrue("Processo precedente: $savedPid, attuale: $currentPid", savedPid > 0 && savedPid != currentPid)
+            Log.i(QA_TAG, "Ripresa in un nuovo processo: $savedPid → $currentPid")
+            storage.getLong("fixture_bookmark", 0).also { assertTrue("Segnalibro assente", it >= 12_000L) }
+        } else {
+            compose.runOnIdle { check(library.addSource("https://publisher.example/serie-varianti.json")) }
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.title == SERIES } }
+            val card = hasTestTag("home-poster:https://publisher.example/serie")
+            content.performScrollToNode(card)
+            compose.onNode(card).performClick()
+            compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima")).performClick()
 
-        fun source(index: Int, format: String) = compose.onNodeWithText(
-            compose.activity.getString(R.string.source_option_with_format, index, format, "publisher.example"),
-        )
-        source(1, "MP4").performScrollTo().performClick()
-        compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.error == LinkError.InvalidSource }
-        source(2, "WebM").performScrollTo().performClick()
-        awaitPlayback(link, "Prima")
-        assertEquals(alternate, link.state.value.video?.url.toString())
-        assertEquals(primary, link.state.value.libraryUrl)
+            fun source(index: Int, format: String) = compose.onNodeWithText(
+                compose.activity.getString(R.string.source_option_with_format, index, format, "publisher.example"),
+            )
+            source(1, "MP4").performScrollTo().performClick()
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.error == LinkError.InvalidSource }
+            source(2, "WebM").performScrollTo().performClick()
+            awaitPlayback(link, "Prima")
+            assertEquals(alternate, link.state.value.video?.url.toString())
+            assertEquals(primary, link.state.value.libraryUrl)
 
-        val bookmark = 12_000L
-        val firstActivity = compose.activity
-        compose.runOnUiThread {
-            requireNotNull(playerView(firstActivity.window.decorView)?.player).apply {
-                seekTo(bookmark)
-                pause()
+            val bookmark = 12_000L
+            val firstActivity = compose.activity
+            compose.runOnUiThread {
+                requireNotNull(playerView(firstActivity.window.decorView)?.player).apply {
+                    seekTo(bookmark)
+                    pause()
+                }
             }
+            compose.waitUntil(MILESTONE_TIMEOUT_MS) { library.entry(primary)?.positionMs?.let { it >= bookmark } == true }
+            val position = requireNotNull(library.entry(primary)).positionMs
+            if (phase == "save") {
+                val pid = Process.myPid()
+                check(storage.edit().putInt("fixture_pid", pid).putLong("fixture_bookmark", position).commit())
+                Log.i(QA_TAG, "Segnalibro salvato nel processo $pid a ${position} ms")
+                return
+            }
+            scenario.recreate()
+            assertTrue(firstActivity !== compose.activity)
+            mountCatalog()
+            position
         }
-        compose.waitUntil(MILESTONE_TIMEOUT_MS) { library.entry(primary)?.positionMs?.let { it >= bookmark } == true }
-        val savedPosition = requireNotNull(library.entry(primary)).positionMs
-        scenario.recreate()
-        assertTrue(firstActivity !== compose.activity)
-        mountCatalog()
         assertEquals(savedPosition, library.entry(primary)?.positionMs)
         assertEquals(alternate, library.episodeQueueFor(primary).first().alternatives.single().toString())
 
@@ -817,6 +836,7 @@ class CatalogJourneyTest {
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.title == "Seconda" }
         awaitPlayback(link, "Seconda")
         assertEquals(MediaFormat.MP4, link.state.value.video?.format)
+        if (phase == "resume") check(storage.edit().remove("fixture_pid").remove("fixture_bookmark").commit())
     }
 
     @Test fun resumesAWebmEpisodeAndRetriesTheNextEpisodeInItsQueue() {
