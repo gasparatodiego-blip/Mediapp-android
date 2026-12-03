@@ -333,6 +333,7 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
         }
 
     private suspend fun fetchVideos(query: String?): List<SearchResult> {
+        val started = TimeSource.Monotonic.markNow()
         val filter = "mediatype:movies AND NOT access-restricted-item:true AND collection:prelinger AND licenseurl:*"
         val url = archiveOrigin.newBuilder()
             .addPathSegment("advancedsearch.php")
@@ -349,19 +350,48 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
                 }
             }
             .addQueryParameter("rows", MAX_RESULTS_PER_SEARCH_SOURCE.toString())
-            .addQueryParameter("page", "1")
             .addQueryParameter("output", "json")
             .build()
-        val response = client.getSearchJson(url)
+
+        val results = linkedMapOf<HttpUrl, SearchResult>()
+        for (page in 1..MAX_ARCHIVE_SEARCH_PAGES) {
+            val pageUrl = url.newBuilder().addQueryParameter("page", page.toString()).build()
+            val expectedStart = (page - 1) * MAX_RESULTS_PER_SEARCH_SOURCE
+            val response = try {
+                if (page == 1) readSearchPage(pageUrl) else {
+                    val remaining = ARCHIVE_SEARCH_PAGING_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
+                    withTimeoutOrNull(remaining) { readSearchPage(pageUrl) }
+                        ?: throw SocketTimeoutException("Archive search continuation timed out")
+                }
+            } catch (failure: IOException) {
+                if (results.isEmpty()) throw failure
+                break
+            }
+            val start = response["start"]?.asJsonInteger()
+            if (page > 1 && start != expectedStart) {
+                if (results.isEmpty()) throw SearchIncompatibleException()
+                break
+            }
+            val documents = response.arrayValue("docs") ?: throw SearchIncompatibleException()
+            for (document in documents.take(MAX_RESULTS_PER_SEARCH_SOURCE)) {
+                val result = document.asObject()?.let { toVideoResult(it, query == null) } ?: continue
+                results.putIfAbsent(result.pageUrl, result)
+                if (results.size == MAX_RESULTS_PER_SEARCH_SOURCE) return results.values.toList()
+            }
+            val total = response["numFound"]?.asJsonInteger() ?: break
+            if (start != expectedStart || documents.size() < MAX_RESULTS_PER_SEARCH_SOURCE ||
+                expectedStart + MAX_RESULTS_PER_SEARCH_SOURCE >= total
+            ) break
+        }
+        return results.values.toList()
+    }
+
+    private suspend fun readSearchPage(url: HttpUrl): JsonObject {
+        val response = client.getSearchJsonPage(url, FixedRedirectOrigin(archiveOrigin)).json
         if (response.objectValue("responseHeader")?.get("status")?.asJsonInteger() != 0) {
             throw SearchIncompatibleException()
         }
-        val documents = response.objectValue("response")?.arrayValue("docs") ?: throw SearchIncompatibleException()
-        return documents.asSequence()
-            .mapNotNull { it.asObject()?.let { document -> toVideoResult(document, query == null) } }
-            .distinctBy(SearchResult::pageUrl)
-            .take(MAX_RESULTS_PER_SEARCH_SOURCE)
-            .toList()
+        return response.objectValue("response")?.takeIf { it.arrayValue("docs") != null } ?: throw SearchIncompatibleException()
     }
 
     private fun toVideoResult(document: JsonObject, includeDetails: Boolean): SearchResult? {
@@ -381,6 +411,8 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
 }
 
 private val archiveMp4Formats = listOf("h.264", "mpeg4", "512kb mpeg4", "hires mpeg4")
+private const val MAX_ARCHIVE_SEARCH_PAGES = 3
+private const val ARCHIVE_SEARCH_PAGING_BUDGET_MS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_000L
 
 private fun isArchiveMp4Name(name: String): Boolean =
     name.length <= 240 && name.endsWith(".mp4", ignoreCase = true) && !name.startsWith('.') &&

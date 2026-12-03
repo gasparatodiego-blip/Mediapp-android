@@ -108,6 +108,48 @@ class SearchProvidersTest {
         assertFalse(requestUrl.get().queryParameter("q").orEmpty().contains("title:"))
     }
 
+    @Test fun continuesAfterFilteringTheFirstPrelingerPage() = runBlocking {
+        val requested = mutableListOf<String?>()
+        val client = archivePages(requested,
+            archivePage(0, 13, List(12) { """{"identifier":"excluded-$it","title":"Excluded","licenseurl":"https://example.com/custom"}""" }),
+            archivePage(12, 13, listOf(ARCHIVE_PUBLIC_DOCUMENT)),
+        )
+        val report = SearchCoordinator(publicSearchProviders(client)).browse(SavedSource("https://archive.org/details/prelinger"))
+
+        assertEquals(listOf("1", "2"), requested)
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals("About Bananas", report.results.single().title)
+    }
+
+    @Test fun preservesTheAuthorizedPrelingerResultsWhenContinuationFails() = runBlocking {
+        val requested = mutableListOf<String?>()
+        val first = listOf(ARCHIVE_PUBLIC_DOCUMENT) + List(11) { """{"identifier":"excluded-$it","title":"Excluded"}""" }
+        val client = archivePages(requested, archivePage(0, 13, first), "{}", secondStatus = 503)
+        val provider = publicSearchProviders(client).single { it.supports(archive) }
+
+        val results = provider.search(archive, "bananas")
+
+        assertEquals(listOf("1", "2"), requested)
+        assertEquals("About Bananas", results.single().title)
+    }
+
+    private fun archivePage(start: Int, total: Int, documents: List<String>) =
+        """{"responseHeader":{"status":0},"response":{"start":$start,"numFound":$total,"docs":[${documents.joinToString(",")}]}}"""
+
+    private fun archivePages(requested: MutableList<String?>, first: String, second: String, secondStatus: Int = 200): OkHttpClient =
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val page = request.url.queryParameter("page")
+            requested += page.takeIf { request.tag(FixedRedirectOrigin::class.java)?.url == archive }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Fixture")
+                .code(if (page == "1") 200 else secondStatus)
+                .body((if (page == "1") first else second).toResponseBody("application/json".toMediaType())).build()
+        }.build()
+
+    private companion object {
+        const val ARCHIVE_PUBLIC_DOCUMENT = """{"identifier":"AboutBan1935","title":"About Bananas","licenseurl":"https://creativecommons.org/licenses/publicdomain/"}"""
+    }
+
     @Test fun incompatibleResponsesAreDistinctFromNetworkFailures() = runBlocking {
         assertSearchFailure<SearchIncompatibleException>(200, "{}")
         assertSearchFailure<SearchIncompatibleException>(403, "{}")

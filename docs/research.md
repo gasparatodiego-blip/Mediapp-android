@@ -144,6 +144,8 @@ Il catalogo, la pagina web e il flusso riproducibile hanno responsabilità disti
 
 Il catalogo Prelinger conserva fino a tre MP4 pubblici distinti dai metadati. Play verifica il file preferito. Gli altri file sono disponibili nel selettore e vengono verificati quando l’utente li sceglie. Riaprendo un titolo dalla cronologia, Mediapp usa i metadati per ritrovare la variante associata al segnalibro. I titoli esterni a Prelinger che l’adattatore non riconosce tornano al resolver generico. [Metadata API](https://archive.org/developers/md-read.html)
 
+La ricerca Prelinger può consultare fino a tre pagine di Advanced Search per completare i risultati dopo i filtri su licenza e accesso. Mantiene l’ordine ricevuto e conserva i risultati validi già ottenuti se una pagina successiva non risponde. [Internet Archive Advanced Search](https://archive.org/advancedsearch.php)
+
 La revisione ha usato la catena #67–#68 per navigazione WebView e ripresa, #70 per Media Hub e #71 per il recupero del renderer. La #69 riguarda il coordinamento. La #72 è la base del catalogo. I controlli delle fonti sono collegati alle issue #15, #29, #49, #52 e #53.
 
 ### Feed video e serie
