@@ -515,11 +515,27 @@ class CatalogJourneyTest {
         assertEquals(PAGE, link.state.value.libraryUrl)
     }
 
-    @Test fun playsAndResumesFromAnExplicitlySavedArchive() {
+    @Test fun playsAndResumesAnArchiveFilmFromTheSecondPage() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        check(library.addSource("https://archive.org/details/prelinger"))
-        val client = fixtureClient()
+        val archive = "https://archive.org/details/prelinger"
+        val archivePages = ConcurrentLinkedQueue<String>()
+        val client = fixtureClient().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                val request = chain.request()
+                if (request.url.encodedPath != "/advancedsearch.php") return@Interceptor chain.proceed(request)
+                val page = checkNotNull(request.url.queryParameter("page"))
+                archivePages.add(page)
+                val payload = if (page == "1") {
+                    val excluded = List(12) { """{"identifier":"excluded-$it","title":"Escluso"}""" }.joinToString(",")
+                    """{"responseHeader":{"status":0},"response":{"start":0,"numFound":13,"docs":[$excluded]}}"""
+                } else {
+                    ARCHIVE_JSON.replace("\"docs\":[", "\"start\":12,\"numFound\":13,\"docs\":[")
+                }
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture")
+                    .body(payload.toResponseBody("application/json".toMediaType())).build()
+            })
+        }.build()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
         val providers = publicSearchProviders(client)
@@ -527,7 +543,9 @@ class CatalogJourneyTest {
         val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
         compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
 
+        compose.runOnIdle { check(library.addSource(archive)) }
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.isNotEmpty() }
+        assertEquals(listOf("1", "2"), archivePages.toList())
         val poster = hasTestTag("home-poster:$PAGE")
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(poster)
         val picture = compose.onNode(hasAnyAncestor(poster) and hasTestTag("catalog_poster_image"), useUnmergedTree = true)
