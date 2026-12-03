@@ -79,7 +79,8 @@ internal class VideoJsonFeedProvider(private val client: OkHttpClient) : Catalog
                 if (results[seriesPage]?.directVideo == true) return@forEach
                 results.putIfAbsent(seriesPage, series.toFeedResult(seriesTitle, seriesPage))
                 episodesBySeries.getOrPut(seriesPage) { mutableListOf() }
-                    .add(CatalogEpisode(season, episode, title, firstVideo))
+                    .add(CatalogEpisode(season, episode, title, firstVideo,
+                        videos.drop(1).take(MAX_EPISODE_ALTERNATIVES).map { it.first }))
             } else {
                 for ((url, label) in titledVideoAttachments(title, videos)) {
                     if (results.putIfAbsent(url, item.toFeedResult(label, url).copy(directVideo = true)) == null) {

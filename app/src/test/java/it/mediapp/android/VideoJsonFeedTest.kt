@@ -16,6 +16,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoJsonFeedTest {
+    @Test fun keepsOneEpisodeWithDistinctVideoSources() = runBlocking {
+        val feed = page(items = """{"id":"1","title":"Prima","attachments":[
+            {"url":"https://media.example/one.mp4","mime_type":"video/mp4"},
+            {"url":"https://media.example/art.png","mime_type":"image/png"},
+            {"url":"https://media.example/one.webm","mime_type":"video/webm"},
+            {"url":"https://media.example/one.mp4","mime_type":"video/mp4"}],
+            "_mediapp":{"series":{"title":"Serie","url":"https://publisher.example/serie","season":1,"episode":1}}}
+        """)
+
+        val episode = coordinator(feed).browse(SavedSource(FIRST_PAGE)).results.single().episodes.single()
+
+        assertEquals("https://media.example/one.mp4".toHttpUrl(), episode.videoUrl)
+        assertEquals(listOf("https://media.example/one.webm".toHttpUrl()), episode.alternatives)
+    }
+
     @Test fun browsesAFilmAndGroupsDeclaredEpisodesBySeriesAndSeason() = runBlocking {
         val source = SavedSource("https://publisher.example/video.json")
         val coordinator = coordinator(FEED)

@@ -13,6 +13,19 @@ class MediappLibraryTest {
         preferences[key] = value
     }
 
+    @Test fun updatesAnExistingQueueWithoutLosingOtherSavedEpisodes() {
+        val old = "https://example.com/already-saved.mp4"
+        val primary = "https://example.com/primary.mp4".toHttpUrl()
+        val alternative = "https://example.com/alternative.webm".toHttpUrl()
+        preferences["episode_queues_v2"] = "$old\n1\t1\t$old\tEpisodio precedente"
+        val episode = CatalogEpisode(1, 1, "Nuovo episodio", primary, listOf(alternative))
+        openLibrary().saveEpisodeQueue(listOf(episode))
+
+        val reopened = openLibrary()
+        assertEquals("Episodio precedente", reopened.episodeQueueFor(old).single().title)
+        assertEquals(listOf(episode), reopened.episodeQueueFor(primary.toString()))
+    }
+
     @Test fun migratesTheSingleQueueAndDoesNotRestoreItAfterRemoval() {
         val legacy = "https://example.com/legacy.mp4"
         val current = "https://example.com/current.mp4".toHttpUrl()
