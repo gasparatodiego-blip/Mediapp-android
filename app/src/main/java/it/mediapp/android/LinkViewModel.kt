@@ -278,11 +278,8 @@ internal class LinkViewModel(
             val key = PlaybackBookmarkKey(source, video.format)
             resumePositions.remove(key)
             val remainingEpisodes = episodeQueue.drop(1)
-            if (episodeQueue.isNotEmpty() && library != null &&
-                library.episodeQueueFor(playback.libraryUrl).isNotEmpty()
-            ) {
-                library.saveEpisodeQueue(remainingEpisodes, playback.libraryUrl)
-            }
+            episodeQueue.firstOrNull()?.let { library?.completeEpisode(it) }
+            episodeQueue = emptyList()
             library?.updateResume(playback.libraryUrl, key.storageKey(), 0)
             if (remainingEpisodes.isNotEmpty()) openEpisodes(remainingEpisodes)
         }
