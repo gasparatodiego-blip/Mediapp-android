@@ -35,6 +35,7 @@ sealed interface MediaResolution {
         val urls: List<HttpUrl>,
         val title: String? = null,
         val qualities: Map<HttpUrl, VideoQuality> = emptyMap(),
+        val preferredUrl: HttpUrl? = null,
     ) : MediaResolution
     class Page(val title: String?, val hasEmbeddedContent: Boolean) : MediaResolution
     data object PageProbeDenied : MediaResolution

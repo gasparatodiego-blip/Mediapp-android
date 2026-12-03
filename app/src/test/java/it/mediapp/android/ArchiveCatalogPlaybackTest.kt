@@ -49,6 +49,55 @@ class ArchiveCatalogPlaybackTest {
             .map { it.replace(" ", "%20") }, paths)
     }
 
+    @Test fun keepsPublicAlternativesWhenThePreferredArchiveFileIsUnavailable() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = archiveClient(paths, item(), preferredStatus = 503)
+        val providers = publicSearchProviders(client)
+        val direct = DirectMediaResolver(client)
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val model = LinkViewModel(HtmlMediaResolver(client, direct), direct, library, CatalogMediaResolver(providers))
+        val fallback = "https://archive.org/download/AboutBan1935/fallback.mp4".toHttpUrl()
+
+        model.openCatalogLink(ITEM_PAGE)
+        val initial = withTimeout(5_000) { model.state.first { !it.analyzing } }
+        assertEquals(LinkError.Network, initial.error)
+        assertEquals(listOf(DOWNLOAD.toHttpUrl(), fallback), initial.candidates)
+        assertEquals(listOf("/metadata/AboutBan1935", DOWNLOAD.toHttpUrl().encodedPath), paths)
+
+        model.selectCandidate(fallback)
+        val played = withTimeout(5_000) { model.state.first { !it.analyzing } }
+        assertEquals(fallback, played.video?.url)
+        assertEquals(ITEM_PAGE, played.libraryUrl)
+        assertEquals(fallback.encodedPath, paths.last())
+
+        model.playbackStarted(played)
+        model.savePosition(played, 12_000, 30_000)
+        model.openSavedLink(ITEM_PAGE)
+        val reopened = withTimeout(5_000) { model.state.first { !it.analyzing } }
+        assertEquals(fallback, reopened.video?.url)
+        assertEquals(12_000L, model.resumePosition(reopened))
+    }
+
+    @Test fun aSavedNonPrelingerItemCanStillUseTheGenericResolver() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = archiveClient(paths, item(collection = "other"))
+        val providers = publicSearchProviders(client)
+        val direct = DirectMediaResolver(client)
+        val genericPage = object : MediaResolver {
+            override suspend fun resolve(url: okhttp3.HttpUrl): MediaResolution {
+                assertEquals(ITEM_PAGE.toHttpUrl(), url)
+                return MediaResolution.Video(DOWNLOAD.toHttpUrl(), MediaFormat.MP4)
+            }
+        }
+        val model = LinkViewModel(genericPage, direct, catalogResolver = CatalogMediaResolver(providers))
+
+        model.openSavedLink(ITEM_PAGE)
+        val reopened = withTimeout(5_000) { model.state.first { !it.analyzing } }
+
+        assertEquals(DOWNLOAD.toHttpUrl(), reopened.video?.url)
+        assertEquals(listOf("/metadata/AboutBan1935"), paths)
+    }
+
     @Test fun restrictedOrUnlicensedItemsNeverTriggerTheProbeOrOpenAWebPage() = runBlocking {
         for ((body, status) in listOf(
             item(extra = ""","access-restricted-item":"true"""") to 200,
@@ -61,13 +110,16 @@ class ArchiveCatalogPlaybackTest {
             val model = LinkViewModel(HtmlMediaResolver(client, probe), probe, catalogResolver =
                 CatalogMediaResolver(publicSearchProviders(client)))
 
-            model.openCatalogLink(ITEM_PAGE)
-            val playback = withTimeout(5_000) { model.state.first { !it.analyzing } }
+            for (open in listOf(model::openCatalogLink, model::openSavedLink)) {
+                paths.clear()
+                open(ITEM_PAGE)
+                val playback = withTimeout(5_000) { model.state.first { !it.analyzing } }
 
-            assertEquals(LinkError.AccessDenied, playback.error)
-            assertNull(playback.video)
-            assertNull(playback.webFallbackPage)
-            assertEquals(listOf("/metadata/AboutBan1935"), paths)
+                assertEquals(LinkError.AccessDenied, playback.error)
+                assertNull(playback.video)
+                assertNull(playback.webFallbackPage)
+                assertEquals(listOf("/metadata/AboutBan1935"), paths)
+            }
         }
     }
 
@@ -87,7 +139,7 @@ class ArchiveCatalogPlaybackTest {
         }
     }
 
-    private fun archiveClient(paths: MutableList<String>, item: String, status: Int = 200): OkHttpClient =
+    private fun archiveClient(paths: MutableList<String>, item: String, status: Int = 200, preferredStatus: Int = 200): OkHttpClient =
         OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val path = request.url.encodedPath
@@ -101,8 +153,9 @@ class ArchiveCatalogPlaybackTest {
                     response.code(status)
                     item.toResponseBody("application/json".toMediaType())
                 }
-                "/download/AboutBan1935/About%20Bananas.mp4" -> {
+                "/download/AboutBan1935/About%20Bananas.mp4", "/download/AboutBan1935/fallback.mp4" -> {
                     checkNotNull(request.header("Range"))
+                    if (path == DOWNLOAD.toHttpUrl().encodedPath) response.code(preferredStatus)
                     byteArrayOf(0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0)
                         .toResponseBody("video/mp4".toMediaType())
                 }

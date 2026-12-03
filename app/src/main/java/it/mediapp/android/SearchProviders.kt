@@ -288,6 +288,8 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
 
     override fun supportsItem(page: HttpUrl): Boolean = itemIdentifier(page) != null
 
+    override fun supportsSavedItem(page: HttpUrl): Boolean = supportsItem(page)
+
     override suspend fun mediaForItem(page: HttpUrl): MediaResolution {
         val identifier = itemIdentifier(page) ?: return MediaResolution.Unsupported
         val metadataUrl = archiveOrigin.newBuilder().addPathSegment("metadata").addPathSegment(identifier).build()
@@ -309,18 +311,19 @@ private class ArchiveSearchProvider(private val client: OkHttpClient) : CatalogP
         ) return MediaResolution.AccessDenied
 
         val files = item.arrayValue("files") ?: return MediaResolution.Unsupported
-        val file = files.asSequence().mapNotNull { it.asObject() }
+        val downloads = files.asSequence().mapNotNull { it.asObject() }
             .filter { it.permitsAbsentOrFalse("private") }
             .mapNotNull { entry ->
                 val name = entry.stringValue("name")?.takeIf(::isArchiveMp4Name) ?: return@mapNotNull null
                 val rank = archiveMp4Formats.indexOf(entry.stringValue("format")?.lowercase())
                 if (rank == -1) null else rank to name
             }
-            .minWithOrNull(compareBy<Pair<Int, String>> { it.first }.thenBy { it.second })?.second
-            ?: return MediaResolution.IncompatibleFormat
-        val download = archiveOrigin.newBuilder().addPathSegment("download")
-            .addPathSegment(identifier).addPathSegment(file).build()
-        return MediaResolution.Candidates(listOf(download), sanitizeWebPageTitle(metadata.stringValue("title")))
+            .sortedWith(compareBy<Pair<Int, String>> { it.first }.thenBy { it.second })
+            .distinctBy { it.second }.take(3).map { (_, file) ->
+                archiveOrigin.newBuilder().addPathSegment("download").addPathSegment(identifier).addPathSegment(file).build()
+            }.toList()
+        val preferred = downloads.firstOrNull() ?: return MediaResolution.IncompatibleFormat
+        return MediaResolution.Candidates(downloads, sanitizeWebPageTitle(metadata.stringValue("title")), preferredUrl = preferred)
     }
 
     private fun itemIdentifier(page: HttpUrl): String? =

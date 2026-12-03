@@ -475,6 +475,46 @@ class CatalogJourneyTest {
         assertEquals(listOf("https://archive.org/details/prelinger"), library.sources.value.map(SavedSource::url))
     }
 
+    @Test fun playsAnArchiveAlternativeAfterThePreferredFileFails() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        check(library.addSource("https://archive.org/details/prelinger"))
+        val client = fixtureClient().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                val request = chain.request()
+                val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Fixture")
+                when (request.url.encodedPath) {
+                    "/metadata/phase6-film" -> {
+                        val item = ARCHIVE_ITEM.replace("\"files\":[", "\"files\":[{\"name\":\"fallback.mp4\",\"format\":\"512Kb MPEG4\"},")
+                        response.code(200).body(item.toResponseBody("application/json".toMediaType())).build()
+                    }
+                    "/download/phase6-film/fixture.mp4" -> response.code(503).body(ByteArray(0).toResponseBody()).build()
+                    else -> chain.proceed(request)
+                }
+            })
+        }.build()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val providers = publicSearchProviders(client)
+        val search = SearchViewModel(SearchCoordinator(providers))
+        val link = LinkViewModel(resolver, direct, library, CatalogMediaResolver(providers))
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.isNotEmpty() }
+        val poster = hasTestTag("home-poster:$PAGE")
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(poster)
+        compose.onNode(poster).performClick()
+        compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
+
+        val fallback = compose.onNodeWithText(compose.activity.getString(R.string.source_option_with_format, 2, "MP4", "archive.org"))
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { runCatching { fallback.fetchSemanticsNode() }.isSuccess }
+        compose.onNodeWithText(label(R.string.error_network)).assertExists()
+        fallback.performScrollTo().performClick()
+        awaitPlayback(link, TITLE)
+        assertEquals("https://archive.org/download/phase6-film/fallback.mp4", link.state.value.video?.url.toString())
+        assertEquals(PAGE, link.state.value.libraryUrl)
+    }
+
     @Test fun playsAndResumesFromAnExplicitlySavedArchive() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
@@ -1033,7 +1073,8 @@ class CatalogJourneyTest {
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
                     "/serie-3.json" -> SERIES_THIRD_PAGE.toResponseBody("application/feed+json".toMediaType())
-                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/prima.webm", "/generic.webm", "/seconda.mp4",
+                    "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/download/phase6-film/fallback.mp4",
+                    "/prima.webm", "/generic.webm", "/seconda.mp4",
                     COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {
                         val isWebm = url.encodedPath in setOf("/prima.webm", "/generic.webm", COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
                         val bytes = if (isWebm) webm else media

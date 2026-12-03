@@ -142,6 +142,8 @@ Il flusso ricostruito è **URL salvato → riconoscimento del canale → catalog
 
 Il catalogo, la pagina web e il flusso riproducibile hanno responsabilità distinte. `SearchCoordinator` seleziona il provider di catalogo. Il Play dalla scheda chiama `CatalogMediaResolver`, che individua l'adattatore del titolo. Prelinger usa l'API ufficiale dei metadati, controlla identificatore, raccolta, licenza e accesso, poi sceglie un MP4 pubblico dichiarato nei file. La URL viene costruita dall'origine del fornitore e verificata dal resolver HTTPS nativo. Il player Media3 usa il client di riproduzione esistente. Libreria e cronologia conservano l'indirizzo canonico del titolo. [Metadata API](https://archive.org/developers/md-read.html) · [Media3](https://developer.android.com/media/media3/exoplayer)
 
+Il catalogo Prelinger conserva fino a tre MP4 pubblici distinti dai metadati. Play verifica il file preferito. Gli altri file sono disponibili nel selettore e vengono verificati quando l’utente li sceglie. Riaprendo un titolo dalla cronologia, Mediapp usa i metadati per ritrovare la variante associata al segnalibro. I titoli esterni a Prelinger che l’adattatore non riconosce tornano al resolver generico. [Metadata API](https://archive.org/developers/md-read.html)
+
 La revisione ha usato la catena #67–#68 per navigazione WebView e ripresa, #70 per Media Hub e #71 per il recupero del renderer. La #69 riguarda il coordinamento. La #72 è la base del catalogo. I controlli delle fonti sono collegati alle issue #15, #29, #49, #52 e #53.
 
 ### Feed video e serie
