@@ -33,6 +33,46 @@ class VideoJsonFeedTest {
         assertEquals(listOf(series), coordinator.search("Introduzione", listOf(source)).results)
     }
 
+    @Test fun discoversJsonFeedWithoutAFileExtensionAndSearchesItsEpisodes() = runBlocking {
+        val website = "https://publisher.example/catalog"
+        val feed = "https://publisher.example/catalog/feed"
+        val next = "https://publisher.example/catalog/episodes"
+        val requests = mutableListOf<String>()
+        val coordinator = coordinator(
+            pages = mapOf(feed to page("episodes"), next to FEED),
+            requests = requests,
+            htmlPages = mapOf(website to """<head><link rel="alternate" type="application/json" href="$feed"></head>"""),
+            genericJsonPages = setOf(feed),
+        )
+
+        val report = coordinator.browse(SavedSource(website))
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(listOf(website, feed, next), requests)
+        requests.clear()
+
+        val search = coordinator.search("Introduzione", listOf(SavedSource(feed)))
+        assertEquals(listOf("Serie di prova"), search.results.map(SearchResult::title))
+        assertEquals(listOf(feed, next), requests)
+    }
+
+    @Test fun stopsWhenADiscoveredFeedContinuationPointsBackToItsRedirectAlias() = runBlocking {
+        val website = "https://publisher.example/catalog"
+        val alias = "https://publisher.example/feed"
+        val effective = "https://publisher.example/catalog/current"
+        val requests = mutableListOf<String>()
+        val coordinator = coordinator(
+            pages = mapOf(effective to page(alias)),
+            requests = requests,
+            redirects = mapOf(alias to effective),
+            htmlPages = mapOf(website to """<head><link rel="alternate" type="application/feed+json" href="$alias"></head>"""),
+        )
+
+        val report = coordinator.browse(SavedSource(website))
+
+        assertEquals(SearchSourceStatus.Empty, report.sources.single().status)
+        assertEquals(listOf(website, alias, effective), requests)
+    }
+
     @Test fun reportsAnUnrecognizedJsonFileAsIncompatible() = runBlocking {
         val source = SavedSource("https://publisher.example/video.json")
         val report = coordinator("""{"version":"unsupported","items":[]}""").browse(source)
@@ -194,13 +234,16 @@ class VideoJsonFeedTest {
         requests: MutableList<String>? = null,
         redirects: Map<String, String> = emptyMap(),
         onRequest: (String) -> Unit = {},
+        htmlPages: Map<String, String> = emptyMap(),
+        genericJsonPages: Set<String> = emptySet(),
     ): SearchCoordinator {
         val client = OkHttpClient.Builder().followRedirects(false).addInterceptor(MediaRedirects()).addInterceptor { chain ->
             val request = chain.request()
             val url = request.url.toString()
             requests?.add(url)
             onRequest(url)
-            val content = pages[url]
+            val html = htmlPages[url]
+            val content = html ?: pages[url]
             val redirect = redirects[url]
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Fixture").apply {
                 when {
@@ -208,7 +251,11 @@ class VideoJsonFeedTest {
                     content != null -> code(200)
                     else -> code(404)
                 }
-            }.body(content.orEmpty().toResponseBody("application/feed+json".toMediaType())).build()
+            }.body(content.orEmpty().toResponseBody(when {
+                html != null -> "text/html"
+                url in genericJsonPages -> "application/json"
+                else -> "application/feed+json"
+            }.toMediaType())).build()
         }.build()
         return SearchCoordinator(publicSearchProviders(client))
     }

@@ -24,14 +24,18 @@ private const val ATOM_REQUEST_BUDGET_MS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_00
 private const val MAX_HTML_HEAD_BYTES = 128L * 1024
 private const val RSS_MIME = "application/rss+xml"
 private const val ATOM_MIME = "application/atom+xml"
+private const val JSON_FEED_MIME = "application/feed+json"
+private const val GENERIC_JSON_MIME = "application/json"
 private const val ATOM_NAMESPACE = "http://www.w3.org/2005/Atom"
 private const val ATOM_RELATION_PREFIX = "http://www.iana.org/assignments/relation/"
-private const val FEED_ACCEPT = "$RSS_MIME, $ATOM_MIME"
+private const val FEED_ACCEPT = "$RSS_MIME, $ATOM_MIME, $JSON_FEED_MIME, $GENERIC_JSON_MIME"
 private const val ACCEPT = "$FEED_ACCEPT, application/xml, text/xml, text/html"
-private val declaredFeedTypes = setOf(RSS_MIME, ATOM_MIME)
-private val feedXmlTypes = declaredFeedTypes + setOf("application/xml", "text/xml")
+private val jsonFeedTypes = setOf(JSON_FEED_MIME, GENERIC_JSON_MIME)
+private val declaredFeedTypes = setOf(RSS_MIME, ATOM_MIME) + jsonFeedTypes
+private val feedXmlTypes = setOf(RSS_MIME, ATOM_MIME, "application/xml", "text/xml")
 
 internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogProvider {
+    private val jsonFeeds = VideoJsonFeedProvider(client)
     override fun supports(source: HttpUrl): Boolean =
         MediaUrlPolicy.allows(source) &&
             source.pathSegments.last().substringAfterLast('.', "").lowercase() in setOf("rss", "atom", "xml")
@@ -40,22 +44,23 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
 
     override suspend fun browse(source: HttpUrl): List<SearchResult> = read(source)
 
-    override suspend fun search(source: HttpUrl, query: String): List<SearchResult> =
-        read(source).filter { it.title.contains(query, ignoreCase = true) }
+    override suspend fun search(source: HttpUrl, query: String): List<SearchResult> = read(source, query)
 
-    private suspend fun read(source: HttpUrl): List<SearchResult> {
+    private suspend fun read(source: HttpUrl, query: String? = null): List<SearchResult> {
         val started = TimeSource.Monotonic.markNow()
         val origin = FixedRedirectOrigin(source)
         val first = client.readCatalogResponse(source, ACCEPT, origin) { response ->
             response.checkCatalogResponse(source)
             val mime = response.body?.contentType() ?: throw SearchUnsupportedException()
             when {
-                mime.isFeedXml() -> CatalogEntryPoint.Feed(response.feedPage())
+                mime.isFeedXml() || mime.isJsonFeed() -> response.feed(source, source, mime)
                 mime.isHtml() -> CatalogEntryPoint.Website(response.declaredFeeds(mime))
                 else -> throw SearchUnsupportedException()
             }
         }
-        if (first is CatalogEntryPoint.Feed) return readFeedEntries(first.page, origin, started)
+        if (first is CatalogEntryPoint.Feed) {
+            return readFeed(first, origin, started, query).filterXmlTitles(first, query)
+        }
         val (localFeeds, externalFeeds) = (first as CatalogEntryPoint.Website).feeds
             .partition { MediaUrlPolicy.sameOrigin(source, it) }
         if (localFeeds.isEmpty()) {
@@ -66,24 +71,40 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         var validFeed = false
         var lastFailure: IOException? = null
         for (feed in localFeeds.take(2)) {
-            val entries = try {
-                readFeedEntries(requestFeedPage(feed, origin), origin, started)
+            val (document, entries) = try {
+                val document = requestFeedPage(feed, origin)
+                document to readFeed(document, origin, started, query)
             } catch (failure: IOException) {
                 lastFailure = failure
                 continue
             }
             validFeed = true
-            if (entries.isNotEmpty()) return entries
+            if (entries.isNotEmpty()) return entries.filterXmlTitles(document, query)
         }
         if (validFeed) return emptyList()
         throw lastFailure ?: SearchUnsupportedException()
     }
 
-    private suspend fun requestFeedPage(url: HttpUrl, origin: FixedRedirectOrigin): FeedPage =
+    private suspend fun requestFeedPage(url: HttpUrl, origin: FixedRedirectOrigin): CatalogEntryPoint.Feed =
         client.readCatalogResponse(url, FEED_ACCEPT, origin) { response ->
             response.checkCatalogResponse(origin.url)
-            response.feedPage()
+            val mime = response.body?.contentType() ?: throw SearchIncompatibleException()
+            response.feed(origin.url, url, mime)
         }
+
+    private fun Response.feed(origin: HttpUrl, requestedUrl: HttpUrl, mime: MediaType): CatalogEntryPoint.Feed =
+        if (mime.isJsonFeed()) {
+            CatalogEntryPoint.Feed.Json(VideoJsonFeedProvider.VideoFeedPage.decode(requestedUrl, request.url, readSearchJson(origin)))
+        } else CatalogEntryPoint.Feed.Xml(feedPage())
+
+    private suspend fun readFeed(feed: CatalogEntryPoint.Feed, origin: FixedRedirectOrigin, started: TimeMark, query: String?) =
+        when (feed) {
+            is CatalogEntryPoint.Feed.Json -> jsonFeeds.readFeed(origin.url, query, feed.page, started)
+            is CatalogEntryPoint.Feed.Xml -> readFeedEntries(feed.page, origin, started)
+        }
+
+    private fun List<SearchResult>.filterXmlTitles(feed: CatalogEntryPoint.Feed, query: String?) =
+        if (feed is CatalogEntryPoint.Feed.Xml && query != null) filter { it.title.contains(query, ignoreCase = true) } else this
 
     private suspend fun readFeedEntries(first: FeedPage, origin: FixedRedirectOrigin, started: TimeMark): List<SearchResult> {
         if (!first.isAtom) return first.entries
@@ -96,7 +117,9 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             val next = page.next?.takeIf { MediaUrlPolicy.sameOrigin(first.url, it) && visited.add(it) } ?: break
             val remaining = ATOM_REQUEST_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
             page = try {
-                withTimeoutOrNull(remaining) { requestFeedPage(next, origin) }
+                withTimeoutOrNull(remaining) {
+                    (requestFeedPage(next, origin) as? CatalogEntryPoint.Feed.Xml)?.page ?: throw SearchIncompatibleException()
+                }
                     ?: throw SocketTimeoutException("Atom continuation timed out")
             } catch (error: IOException) {
                 if (entries.isEmpty()) throw error
@@ -126,8 +149,10 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         return Jsoup.parse(prefix, request.url.toString()).head().select("link[rel][href]")
             .asSequence()
             .filter { it.attr("rel").split(Regex("\\s+")).any { token -> token.equals("alternate", ignoreCase = true) } }
-            .filter { it.attr("type").substringBefore(';').trim().lowercase() in declaredFeedTypes }
-            .mapNotNull { MediaUrlPolicy.resolveReference(request.url, it.attr("href")) }
+            .map { it to it.attr("type").substringBefore(';').trim().lowercase() }
+            .filter { (_, type) -> type in declaredFeedTypes }
+            .sortedBy { (_, type) -> type == GENERIC_JSON_MIME }
+            .mapNotNull { (link, _) -> MediaUrlPolicy.resolveReference(request.url, link.attr("href")) }
             .distinct().toList()
     }
 
@@ -241,9 +266,13 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
     )
 
     private sealed interface CatalogEntryPoint {
-        data class Feed(val page: FeedPage) : CatalogEntryPoint
+        sealed interface Feed : CatalogEntryPoint {
+            data class Xml(val page: FeedPage) : Feed
+            data class Json(val page: VideoJsonFeedProvider.VideoFeedPage) : Feed
+        }
         data class Website(val feeds: List<HttpUrl>) : CatalogEntryPoint
     }
 }
 
 private fun MediaType.isFeedXml(): Boolean = "$type/$subtype" in feedXmlTypes
+private fun MediaType.isJsonFeed(): Boolean = "$type/$subtype" in jsonFeedTypes
