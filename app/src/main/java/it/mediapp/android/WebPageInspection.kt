@@ -106,7 +106,7 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
             }
         }
         const supportedTypes = [
-            'video/mp4', 'application/mp4', 'application/octet-stream', 'binary/octet-stream',
+            'video/mp4', '$M4V_MIME_TYPE', 'application/mp4', 'application/octet-stream', 'binary/octet-stream',
             'application/vnd.apple.mpegurl', 'application/mpegurl', 'application/x-mpegurl', 'audio/mpegurl', 'audio/x-mpegurl',
             'application/dash+xml',
         ];
@@ -117,7 +117,7 @@ internal const val VIDEO_DOM_SAMPLER_SCRIPT: String = """
         const authority = candidate.slice(8).split(/[/?#]/, 1)[0];
         if (!authority || /[@\s\\]/.test(authority)) return;
         try {
-            if (secureUrl === null && !type && !/\.(mp4|m3u8|mpd)$/i.test(new URL(candidate).pathname)) return;
+            if (secureUrl === null && !type && !/\.(mp4|m4v|m3u8|mpd)$/i.test(new URL(candidate).pathname)) return;
             addUrl(candidate);
         } catch (ignored) {
             // Invalid URL.

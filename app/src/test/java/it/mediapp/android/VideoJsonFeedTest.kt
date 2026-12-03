@@ -33,6 +33,18 @@ class VideoJsonFeedTest {
         assertEquals(listOf(series), coordinator.search("Introduzione", listOf(source)).results)
     }
 
+    @Test fun recognizesAnM4vAttachmentDeclaredByAJsonFeed() = runBlocking {
+        val videoUrl = "https://media.example/clip.m4v".toHttpUrl()
+        val coordinator = coordinator(page(items = """{"id":"1","title":"Film M4V","attachments":[
+            {"url":"$videoUrl","mime_type":"video/x-m4v"}]}"""))
+
+        val report = coordinator.browse(SavedSource(FIRST_PAGE))
+
+        assertEquals(SearchSourceStatus.Found, report.sources.single().status)
+        assertEquals(videoUrl, report.results.single().pageUrl)
+        assertTrue(report.results.single().directVideo)
+    }
+
     @Test fun discoversJsonFeedWithoutAFileExtensionAndSearchesItsEpisodes() = runBlocking {
         val website = "https://publisher.example/catalog"
         val feed = "https://publisher.example/catalog/feed"

@@ -31,6 +31,13 @@ class HttpsPlaybackResolutionTest {
         assertPlayback(analyze(DASH), DASH, MediaFormat.DASH)
     }
 
+    @Test fun treatsM4vAsMp4OnlyWithItsContainerSignature() = runBlocking {
+        assertPlayback(analyze(M4V), M4V, MediaFormat.MP4)
+        assertPlayback(analyze(PAGE, """<video><source src="$M4V" type="video/x-m4v"></video>"""), M4V, MediaFormat.MP4)
+        assertPlayback(analyze(PAGE, """<meta property="og:video" content="$M4V">"""), M4V, MediaFormat.MP4)
+        assertNull(identifyFormat("not a media file".toByteArray(), "video/x-m4v"))
+    }
+
     @Test fun resolvesHtmlVideoSourceAndOpenGraphThroughTheRealResolverChain() = runBlocking {
         for (markup in listOf(
             """<video src="$MP4"></video>""",
@@ -151,6 +158,7 @@ class HttpsPlaybackResolutionTest {
                 "text/html" to markup
             } else when (request.url.toString()) {
                 MP4, STREAM -> "video/mp4" to "0000ftypisom"
+                M4V -> "video/x-m4v" to "0000ftypM4V "
                 HLS -> "application/vnd.apple.mpegurl" to "#EXTM3U\n#EXT-X-ENDLIST"
                 DASH -> "application/dash+xml" to "<MPD type=\"static\"></MPD>"
                 PAGE -> "text/html" to markup
@@ -181,6 +189,7 @@ class HttpsPlaybackResolutionTest {
         const val STREAM = "https://example.com/opaque-playback"
         const val PAGE = "https://example.com/"
         const val MP4 = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+        const val M4V = "https://example.com/clip.m4v"
         const val HLS = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
         const val DASH = "https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd"
     }

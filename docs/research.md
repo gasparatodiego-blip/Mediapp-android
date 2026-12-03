@@ -228,6 +228,8 @@ Lo stesso comando è disponibile se la verifica di un video dichiarato dal catal
 
 Quando il nome del file nell’URL indica MP4, WebM, HLS o DASH, Mediapp mostra il formato accanto al dominio nel selettore. Le sorgenti senza un’estensione riconosciuta conservano la dicitura generica. Il nome del file serve alla scelta, mentre la sonda nativa continua a verificare il formato effettivo. [Formati Media3](https://developer.android.com/media/media3/exoplayer/supported-formats)
 
+Mediapp riconosce anche gli allegati e le sorgenti `video/x-m4v`. Per la riproduzione usa il percorso MP4 solo se la sonda conferma l’intestazione del contenitore. La compatibilità resta limitata ai contenuti in chiaro supportati da Media3. [Tipi MIME Apache HTTP Server](https://svn.apache.org/repos/asf/httpd/httpd/trunk/docs/conf/mime.types)
+
 ### Errori nelle pagine successive di un JSON Feed
 
 Se una pagina successiva non risponde entro il budget del feed, Mediapp annulla la richiesta in attesa. In caso di timeout, errore di rete o risposta incompatibile, gli episodi già caricati restano disponibili. Se mancano risultati utilizzabili per la ricerca o il catalogo, Mediapp mostra l’errore della pagina successiva. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
