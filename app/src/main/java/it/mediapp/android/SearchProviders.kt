@@ -57,15 +57,18 @@ internal class VideoJsonFeedProvider(private val client: OkHttpClient) : Catalog
         val (items, continuationFailure) = readFeedItems(source, firstPage, started)
         val results = linkedMapOf<HttpUrl, SearchResult>()
         val episodesBySeries = mutableMapOf<HttpUrl, MutableList<CatalogEpisode>>()
+        val filmTitles = mutableMapOf<HttpUrl, String>()
         items.forEach { element ->
             val item = element.asObject() ?: return@forEach
             val title = sanitizeWebPageTitle(item.stringValue("title")) ?: return@forEach
-            val video = item.arrayValue("attachments")?.firstNotNullOfOrNull { attachment ->
-                val metadata = attachment.asObject() ?: return@firstNotNullOfOrNull null
+            val videos = item.arrayValue("attachments")?.asSequence()?.mapNotNull { attachment ->
+                val metadata = attachment.asObject() ?: return@mapNotNull null
                 val mimeType = metadata.stringValue("mime_type")?.substringBefore(';')?.trim()?.lowercase()
-                if (mimeType !in VIDEO_FEED_MIME_TYPES) return@firstNotNullOfOrNull null
-                metadata.stringValue("url")?.let(MediaUrlPolicy::parse)
-            } ?: return@forEach
+                if (mimeType !in VIDEO_FEED_MIME_TYPES) return@mapNotNull null
+                val url = metadata.stringValue("url")?.let(MediaUrlPolicy::parse) ?: return@mapNotNull null
+                url to sanitizeWebPageTitle(metadata.stringValue("title"))
+            }?.distinctBy { (url, _) -> url }?.take(MAX_FEED_ITEMS)?.toList().orEmpty()
+            val firstVideo = videos.firstOrNull()?.first ?: return@forEach
             val extension = item.objectValue("_mediapp")
             if (extension?.has("series") == true) {
                 val series = extension.objectValue("series") ?: return@forEach
@@ -76,9 +79,13 @@ internal class VideoJsonFeedProvider(private val client: OkHttpClient) : Catalog
                 if (results[seriesPage]?.directVideo == true) return@forEach
                 results.putIfAbsent(seriesPage, series.toFeedResult(seriesTitle, seriesPage))
                 episodesBySeries.getOrPut(seriesPage) { mutableListOf() }
-                    .add(CatalogEpisode(season, episode, title, video))
+                    .add(CatalogEpisode(season, episode, title, firstVideo))
             } else {
-                results.putIfAbsent(video, item.toFeedResult(title, video).copy(directVideo = true))
+                for ((url, label) in titledVideoAttachments(title, videos)) {
+                    if (results.putIfAbsent(url, item.toFeedResult(label, url).copy(directVideo = true)) == null) {
+                        filmTitles[url] = title
+                    }
+                }
             }
         }
         val entries = results.values.map { entry ->
@@ -87,6 +94,7 @@ internal class VideoJsonFeedProvider(private val client: OkHttpClient) : Catalog
                 .sortedWith(compareBy(CatalogEpisode::season, CatalogEpisode::number)))
         }.filter { result ->
             query == null || result.title.contains(query, ignoreCase = true) ||
+                filmTitles[result.pageUrl]?.contains(query, ignoreCase = true) == true ||
                 result.episodes.any { it.title.contains(query, ignoreCase = true) }
         }
         if (entries.isEmpty() && continuationFailure != null) throw continuationFailure
@@ -150,6 +158,24 @@ private val VIDEO_FEED_VERSIONS = setOf("https://jsonfeed.org/version/1", "https
 internal val VIDEO_FEED_MIME_TYPES = setOf(
     "video/mp4", M4V_MIME_TYPE, "video/webm", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
 )
+
+private const val MAX_FEED_VIDEO_TITLE_LENGTH = 100
+private const val MAX_FEED_VIDEO_LABEL_LENGTH = 32
+
+internal fun titledVideoAttachments(title: String, videos: List<Pair<HttpUrl, String?>>): List<Pair<HttpUrl, String>> {
+    if (videos.size == 1) return listOf(videos.single().first to title)
+    val entryTitle = title.take(MAX_FEED_VIDEO_TITLE_LENGTH).trimEnd(Char::isHighSurrogate).trimEnd()
+    val labels = videos.map { (url, name) ->
+        (name ?: sanitizeWebPageTitle(url.pathSegments.last()) ?: url.host)
+            .take(MAX_FEED_VIDEO_LABEL_LENGTH).trimEnd(Char::isHighSurrogate).trimEnd()
+    }
+    val labelCounts = labels.groupingBy { it }.eachCount()
+    return videos.mapIndexed { index, (url, _) ->
+        val label = labels[index]
+        val clip = if (labelCounts.getValue(label) > 1) "$label (${index + 1})" else label
+        url to "$entryTitle · $clip"
+    }
+}
 
 private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogPlaybackProvider {
     override fun supports(source: HttpUrl): Boolean = MediaUrlPolicy.sameOrigin(commonsOrigin, source)

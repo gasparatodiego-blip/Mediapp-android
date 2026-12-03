@@ -234,6 +234,8 @@ Mediapp riconosce anche gli allegati e le sorgenti `video/x-m4v`. Per la riprodu
 
 Se una pagina successiva non risponde entro il budget del feed, Mediapp annulla la richiesta in attesa. In caso di timeout, errore di rete o risposta incompatibile, gli episodi già caricati restano disponibili. Se mancano risultati utilizzabili per la ricerca o il catalogo, Mediapp mostra l’errore della pagina successiva. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
 
+Per un film con più allegati video, Mediapp espone ciascun URL distinto in una scheda selezionabile. Usa il titolo dell’allegato, se dichiarato, oppure il nome del file. Il player verifica l’allegato scelto quando si preme Play. Per le serie, ogni episodio continua a usare il primo allegato riconosciuto. [Allegati JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/#attachments)
+
 Un JSON Feed può essere configurato anche senza il suffisso `.json`. Una pagina HTTPS della stessa origine può dichiararlo con `rel=alternate`. Mediapp preferisce le dichiarazioni `application/feed+json` rispetto a `application/json` e verifica la versione JSON Feed prima di leggere gli allegati. La ricerca usa anche i titoli degli episodi e il resolver riutilizza la prima risposta durante la paginazione. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
 
 Se una pagina dichiara più feed, Mediapp può verificarne fino a due sulla stessa origine prima di scegliere quello con allegati video o episodi compatibili. Se l’alternativa fallisce, conserva i collegamenti alle pagine già trovati. [HTML Standard](https://html.spec.whatwg.org/multipage/links.html#link-type-alternate)
