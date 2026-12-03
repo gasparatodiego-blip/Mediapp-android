@@ -148,7 +148,7 @@ private const val MAX_FEED_PAGES = 3
 private const val VIDEO_FEED_REQUEST_TIMEOUT_MILLIS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_000L
 private val VIDEO_FEED_VERSIONS = setOf("https://jsonfeed.org/version/1", "https://jsonfeed.org/version/1.1")
 internal val VIDEO_FEED_MIME_TYPES = setOf(
-    "video/mp4", "video/webm", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
+    "video/mp4", M4V_MIME_TYPE, "video/webm", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml",
 )
 
 private class CommonsSearchProvider(private val client: OkHttpClient) : CatalogPlaybackProvider {

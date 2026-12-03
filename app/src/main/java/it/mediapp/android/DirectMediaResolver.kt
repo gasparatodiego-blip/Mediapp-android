@@ -93,7 +93,7 @@ private const val PROBE_BYTES = 2_048L
 private const val MP4_SIGNATURE_BYTES = 12
 private val EBML_SIGNATURE = byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte())
 private val GENERIC_MEDIA_TYPES = setOf("application/octet-stream", "binary/octet-stream")
-private val MP4_TYPES = setOf("video/mp4", "application/mp4") + GENERIC_MEDIA_TYPES
+private val MP4_TYPES = setOf("video/mp4", "application/mp4", M4V_MIME_TYPE) + GENERIC_MEDIA_TYPES
 private val HLS_TYPES = setOf(
     "application/vnd.apple.mpegurl", "application/mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl",
     "text/plain",

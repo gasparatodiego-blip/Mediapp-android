@@ -701,6 +701,29 @@ class CatalogJourneyTest {
         assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
     }
 
+    @Test fun playsAnM4vAttachmentFromItsCatalog() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library)
+        val mediaUrl = "https://publisher.example/fixture.m4v"
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        compose.runOnIdle { check(library.addSource("https://publisher.example/m4v-catalog.json")) }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.pageUrl.toString() == mediaUrl } }
+        val card = hasTestTag("home-poster:$mediaUrl")
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
+        compose.onNode(card).performClick()
+        compose.onNode(hasAnyAncestor(isDialog()) and hasText(label(R.string.search_catalog_play))).performClick()
+
+        awaitPlayback(link, "Film M4V")
+        assertEquals(MediaFormat.MP4, link.state.value.video?.format)
+        assertEquals(mediaUrl, link.state.value.video?.url.toString())
+    }
+
     @Test fun resumesAWebmEpisodeAndRetriesTheNextEpisodeInItsQueue() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
@@ -1098,8 +1121,11 @@ class CatalogJourneyTest {
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
                     "/serie-3.json" -> SERIES_THIRD_PAGE.toResponseBody("application/feed+json".toMediaType())
+                    "/m4v-catalog.json" -> """{"version":"https://jsonfeed.org/version/1.1","items":[
+                        {"id":"1","title":"Film M4V","attachments":[{"url":"https://publisher.example/fixture.m4v","mime_type":"video/x-m4v"}]}
+                        ]}""".toResponseBody("application/feed+json".toMediaType())
                     "/fixture.mp4", "/download/phase6-film/fixture.mp4", "/download/phase6-film/fallback.mp4",
-                    "/prima.webm", "/generic.webm", "/seconda.mp4",
+                    "/fixture.m4v", "/prima.webm", "/generic.webm", "/seconda.mp4",
                     COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH -> {
                         val isWebm = url.encodedPath in setOf("/prima.webm", "/generic.webm", COMMONS_UPLOAD_PATH, COMMONS_VARIANT_PATH)
                         val bytes = if (isWebm) webm else media
@@ -1109,6 +1135,7 @@ class CatalogJourneyTest {
                             response.header("Content-Range", "bytes $first-${bytes.lastIndex}/${bytes.size}")
                         }
                         val mime = when {
+                            url.encodedPath == "/fixture.m4v" -> "video/x-m4v"
                             url.encodedPath == "/generic.webm" -> "application/octet-stream"
                             isWebm -> "video/webm"
                             else -> "video/mp4"

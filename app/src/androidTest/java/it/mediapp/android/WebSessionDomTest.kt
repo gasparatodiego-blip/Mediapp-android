@@ -183,6 +183,23 @@ class WebSessionDomTest {
         )
     }
 
+    @Test fun findsM4vVideoMetadataByMimeTypeOrExtension() {
+        val typed = """
+            <meta property="og:video" content="https://stream.example.net/stream">
+            <meta property="og:video:type" content="video/x-m4v">
+        """.trimIndent()
+        val byExtension = """<meta property="og:video" content="https://stream.example.net/clip.m4v">"""
+
+        assertEquals(
+            listOf("https://stream.example.net/stream".toHttpUrl()),
+            sampleFixture(mapOf(page to typed)),
+        )
+        assertEquals(
+            listOf("https://stream.example.net/clip.m4v".toHttpUrl()),
+            sampleFixture(mapOf(page to byExtension)),
+        )
+    }
+
     @Test fun findsVideoObjectAddedByJavascript() {
         val html = """
             <script>
