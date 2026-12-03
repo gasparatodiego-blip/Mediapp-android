@@ -10,6 +10,7 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -728,17 +729,31 @@ class CatalogJourneyTest {
         assertEquals(mediaUrl, link.state.value.video?.url.toString())
     }
 
-    @Test fun playsAnEpisodeAlternativeAfterThePrimarySourceReturns404() {
-        val window = compose.activity.window
-        val library = MediappLibrary({ null }) { _, _ -> }
+    @Test fun resumesAnEpisodeAlternativeAfterRecreatingTheActivityAndReadingItsQueue() {
+        val scenario = compose.activityRule.scenario
+        val storage = compose.activity.getSharedPreferences("episode_alternative_reopen_test", Context.MODE_PRIVATE)
+        check(storage.edit().clear().commit())
         val client = fixtureClient()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
-        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
-        val link = LinkViewModel(resolver, direct, library)
+        lateinit var search: SearchViewModel
+        lateinit var library: MediappLibrary
+        lateinit var link: LinkViewModel
         val primary = "https://publisher.example/fixture-unavailable.mp4"
         val alternate = "https://publisher.example/prima.webm"
-        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        fun mountCatalog() = scenario.onActivity { activity ->
+            val store = MediappLibrary({ name -> storage.getString(name, null) }) { name, value ->
+                storage.edit().putString(name, value).apply()
+            }
+            val model = LinkViewModel(resolver, direct, store)
+            val catalog = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+            library = store
+            link = model
+            search = catalog
+            activity.setContent { MediappScreen(model, catalog, SourceScanner(resolver), client, activity.window) }
+        }
+        mountCatalog()
 
         compose.runOnIdle { check(library.addSource("https://publisher.example/serie-varianti.json")) }
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.title == SERIES } }
@@ -758,8 +773,46 @@ class CatalogJourneyTest {
         assertEquals(alternate, link.state.value.video?.url.toString())
         assertEquals(primary, link.state.value.libraryUrl)
 
+        val bookmark = 12_000L
+        val firstActivity = compose.activity
         compose.runOnUiThread {
-            requireNotNull(playerView(window.decorView)?.player).apply { seekTo(duration - 150) }
+            requireNotNull(playerView(firstActivity.window.decorView)?.player).apply {
+                seekTo(bookmark)
+                pause()
+            }
+        }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { library.entry(primary)?.positionMs?.let { it >= bookmark } == true }
+        val savedPosition = requireNotNull(library.entry(primary)).positionMs
+        scenario.recreate()
+        assertTrue(firstActivity !== compose.activity)
+        mountCatalog()
+        assertEquals(savedPosition, library.entry(primary)?.positionMs)
+        assertEquals(alternate, library.episodeQueueFor(primary).first().alternatives.single().toString())
+
+        val libraryTab = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation")) and hasText(label(R.string.home_tab_library))
+        compose.onNode(libraryTab).performClick()
+        content.performScrollToNode(hasText(label(R.string.home_tab_history)))
+        compose.onNodeWithText(label(R.string.home_tab_history)).performClick()
+        content.performScrollToNode(hasText(label(R.string.home_resume)))
+        compose.onNodeWithText(label(R.string.home_resume)).performClick()
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.video != null }
+        val resumed = link.state.value
+        assertEquals(alternate, resumed.video?.url.toString())
+        assertEquals(primary, resumed.libraryUrl)
+        assertEquals(savedPosition, link.resumePosition(resumed))
+        val resumedWindow = compose.activity.window
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) {
+            compose.runOnUiThread {
+                val player = playerView(resumedWindow.decorView)?.player ?: return@runOnUiThread false
+                val start = player.currentPosition
+                assertTrue("Posizione al collegamento del player: $start", start >= savedPosition)
+                true
+            }
+        }
+        awaitPlayback(link, "Prima", fromPosition = savedPosition)
+
+        compose.runOnUiThread {
+            requireNotNull(playerView(resumedWindow.decorView)?.player).apply { seekTo(duration - 150) }
         }
         compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.title == "Seconda" }
         awaitPlayback(link, "Seconda")

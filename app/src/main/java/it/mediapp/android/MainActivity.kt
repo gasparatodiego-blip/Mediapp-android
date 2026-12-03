@@ -129,7 +129,8 @@ internal fun MediappScreen(
         key(shareRevision) {
             val state by model.state.collectAsStateWithLifecycle()
             val homeState = rememberSaveableStateHolder()
-            var showLink by rememberSaveable { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
+            // A restored activity can have a new model with no playback session to display.
+            var showLink by remember(model) { mutableStateOf(shareRevision > 0 || state.input.isNotBlank()) }
             var directWebUrl by rememberSaveable { mutableStateOf<String?>(null) }
             val sources by library.sources.collectAsStateWithLifecycle()
             var scanRequested by remember { mutableStateOf(false) }
