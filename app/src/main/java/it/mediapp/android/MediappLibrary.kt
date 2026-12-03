@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal const val MAX_SAVED_SOURCES = 25
@@ -49,7 +50,7 @@ internal class MediappLibrary(
         }.distinctBy(SavedSource::url).take(MAX_SAVED_SOURCES).toList(),
     )
     val sources = savedSources.asStateFlow()
-    private var storedEpisodeQueues = read(EPISODE_QUEUES_KEY)
+    private var storedEpisodeQueues = (read(EPISODE_QUEUES_KEY) ?: read(PREVIOUS_EPISODE_QUEUES_KEY))
         ?.splitToSequence("\n\n")?.take(MAX_STORED_QUEUES)?.mapNotNull(::parseEpisodeQueue)
         ?.distinctBy(StoredEpisodeQueue::resumeFrom)?.toList()
         ?: listOfNotNull(read(LEGACY_EPISODE_QUEUE_KEY)?.let(::parseEpisodeQueue))
@@ -98,14 +99,19 @@ internal class MediappLibrary(
         if (episode.season < 1 || episode.number < 1) return null
         val url = storableUrl(episode.videoUrl.toString()) ?: return null
         val title = sanitizeWebPageTitle(episode.title) ?: return null
-        return episode.copy(title = title, videoUrl = url.toHttpUrl())
+        val primary = url.toHttpUrl()
+        val alternatives = episode.alternatives.asSequence()
+            .mapNotNull { storableUrl(it.toString())?.toHttpUrl() }
+            .filter { it != primary }.distinct().take(MAX_EPISODE_ALTERNATIVES).toList()
+        return episode.copy(title = title, videoUrl = primary, alternatives = alternatives)
     }
 
     private fun persistEpisodeQueues(updated: List<StoredEpisodeQueue>) {
         if (storedEpisodeQueues == updated) return
         write(EPISODE_QUEUES_KEY, updated.joinToString("\n\n") { queue ->
             queue.episodes.joinToString("\n", prefix = "${queue.resumeFrom}\n") { episode ->
-                "${episode.season}\t${episode.number}\t${episode.videoUrl}\t${episode.title}"
+                (listOf(episode.season.toString(), episode.number.toString(), episode.videoUrl.toString(), episode.title)
+                    + episode.alternatives.map(HttpUrl::toString)).joinToString("\t")
             }
         })
         storedEpisodeQueues = updated
@@ -228,7 +234,8 @@ internal class MediappLibrary(
         private const val SOURCES_KEY = "sources_v2"
         private const val PREVIOUS_SOURCES_KEY = "sources_v1"
         private const val MAX_ENTRIES = 50
-        private const val EPISODE_QUEUES_KEY = "episode_queues_v2"
+        private const val EPISODE_QUEUES_KEY = "episode_queues_v3"
+        private const val PREVIOUS_EPISODE_QUEUES_KEY = "episode_queues_v2"
         private const val LEGACY_EPISODE_QUEUE_KEY = "episode_queue_v1"
         private const val MAX_STORED_QUEUES = 10
         private const val MAX_STORED_EPISODES = 120
@@ -243,13 +250,16 @@ internal class MediappLibrary(
             val resumeFrom = storableUrl(raw.substringBefore('\n')) ?: return null
             val episodes = mutableListOf<CatalogEpisode>()
             for (line in raw.lineSequence().drop(1).take(MAX_STORED_EPISODES + 1)) {
-                val parts = line.split('\t', limit = 4)
-                if (parts.size != 4) return null
+                val parts = line.split('\t', limit = MAX_EPISODE_ALTERNATIVES + 5)
+                if (parts.size < 4) return null
                 val season = parts[0].toIntOrNull()?.takeIf { it > 0 } ?: return null
                 val number = parts[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
                 val url = storableUrl(parts[2]) ?: return null
                 val title = sanitizeWebPageTitle(parts[3]) ?: return null
-                episodes.add(CatalogEpisode(season, number, title, url.toHttpUrl()))
+                val primary = url.toHttpUrl()
+                val alternatives = parts.asSequence().drop(4).take(MAX_EPISODE_ALTERNATIVES)
+                    .mapNotNull { storableUrl(it)?.toHttpUrl() }.filter { it != primary }.distinct().toList()
+                episodes.add(CatalogEpisode(season, number, title, primary, alternatives))
             }
             if (episodes.isEmpty() || episodes.size > MAX_STORED_EPISODES) return null
             return StoredEpisodeQueue(resumeFrom, episodes)

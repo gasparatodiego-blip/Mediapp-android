@@ -19,6 +19,7 @@ import okhttp3.HttpUrl
 internal const val MAX_SEARCH_QUERY_LENGTH = 120
 internal const val MAX_RESULTS_PER_SEARCH_SOURCE = 12
 internal const val CATALOG_REQUEST_TIMEOUT_MILLIS = 12_000L
+internal const val MAX_EPISODE_ALTERNATIVES = 9
 
 internal interface SearchProvider {
     fun supports(source: HttpUrl): Boolean
@@ -43,7 +44,13 @@ internal data class SearchResult(
     val webPage: Boolean = false,
 )
 
-internal data class CatalogEpisode(val season: Int, val number: Int, val title: String, val videoUrl: HttpUrl)
+internal data class CatalogEpisode(
+    val season: Int,
+    val number: Int,
+    val title: String,
+    val videoUrl: HttpUrl,
+    val alternatives: List<HttpUrl> = emptyList(),
+)
 
 internal enum class SearchSourceStatus {
     Found, Empty, Unsupported, Invalid, Timeout, NetworkError, Incompatible, ExternalFeed,

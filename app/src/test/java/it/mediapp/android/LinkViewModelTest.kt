@@ -195,6 +195,45 @@ class LinkViewModelTest {
         assertTrue(newModel().library?.episodeQueueFor(first.input).orEmpty().isEmpty())
     }
 
+    @Test fun choosesAnEpisodeAlternativeAndResumesItWithTheOriginalQueue() {
+        val storage = mutableMapOf<String, String>()
+        val primary = "https://example.com/episode-1.mp4".toHttpUrl()
+        val alternative = "https://example.com/episode-1.webm".toHttpUrl()
+        val temporary = "https://example.com/episode-1.m4v?token=temporary".toHttpUrl()
+        val next = "https://example.com/episode-2.mp4".toHttpUrl()
+        val first = CatalogEpisode(1, 1, "Prima", primary, listOf(alternative, temporary))
+        val second = CatalogEpisode(1, 2, "Seconda", next)
+        val requested = mutableListOf<HttpUrl>()
+        val direct = resolving {
+            requested.add(it)
+            if (it == primary) MediaResolution.Unsupported
+            else MediaResolution.Video(it, if (it == alternative) MediaFormat.WEBM else MediaFormat.MP4)
+        }
+        fun newModel() = LinkViewModel(direct, library = MediappLibrary(storage::get) { key, value -> storage[key] = value })
+        val original = newModel()
+        original.openEpisodes(listOf(first, second))
+        assertEquals(listOf(primary, alternative, temporary), original.state.value.candidates)
+        assertTrue(requested.isEmpty())
+        original.selectCandidate(primary)
+        assertEquals(LinkError.InvalidSource, original.state.value.error)
+        original.selectCandidate(alternative)
+        val playing = original.state.value
+        assertEquals(primary.toString(), playing.libraryUrl)
+        original.playbackStarted(playing)
+        original.savePosition(playing, 12_000, 28_000)
+
+        assertTrue(storage.values.none { "token=temporary" in it })
+        val reopened = newModel()
+        reopened.openSavedLink(primary.toString())
+        val resumed = reopened.state.value
+        assertEquals(listOf(primary, alternative), resumed.candidates)
+        assertEquals(alternative, resumed.video?.url)
+        assertEquals(12_000L, reopened.resumePosition(resumed))
+        reopened.playbackCompleted(resumed)
+        assertEquals(next, reopened.state.value.video?.url)
+        assertEquals(listOf(primary, alternative, alternative, next), requested)
+    }
+
     @Test fun watchingAnotherSeriesKeepsTheEarlierQueueAndItsBookmark() {
         val storage = mutableMapOf<String, String>()
         val direct = resolving { MediaResolution.Video(it, MediaFormat.MP4) }

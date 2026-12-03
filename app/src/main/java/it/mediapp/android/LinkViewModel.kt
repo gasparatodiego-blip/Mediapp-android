@@ -116,6 +116,15 @@ internal class LinkViewModel(
             mutableState.value = LinkState(input, error = LinkError.Invalid)
             return
         }
+        val episode = episodeQueue.firstOrNull()?.takeIf { it.videoUrl == url }
+        val alternatives = episode?.alternatives.orEmpty().asSequence()
+            .filter { it != url && MediaUrlPolicy.allows(it) }.distinct().take(MAX_EPISODE_ALTERNATIVES).toList()
+        if (episode != null && alternatives.isNotEmpty()) {
+            val discovery = LinkState(input, candidates = listOf(url) + alternatives, title = episode.title)
+            val preferred = preferredCandidate(discovery)
+            if (preferred == null) mutableState.value = discovery else verifyCandidate(preferred, discovery)
+            return
+        }
         mutableState.value = LinkState(input, analyzing = true)
         val title = declaredVideoTitle
         val mode = catalogMode

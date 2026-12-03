@@ -728,6 +728,44 @@ class CatalogJourneyTest {
         assertEquals(mediaUrl, link.state.value.video?.url.toString())
     }
 
+    @Test fun playsAnEpisodeAlternativeAfterThePrimarySourceReturns404() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library)
+        val primary = "https://publisher.example/fixture-unavailable.mp4"
+        val alternate = "https://publisher.example/prima.webm"
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        compose.runOnIdle { check(library.addSource("https://publisher.example/serie-varianti.json")) }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.title == SERIES } }
+        val card = hasTestTag("home-poster:https://publisher.example/serie")
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        content.performScrollToNode(card)
+        compose.onNode(card).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima")).performClick()
+
+        fun source(index: Int, format: String) = compose.onNodeWithText(
+            compose.activity.getString(R.string.source_option_with_format, index, format, "publisher.example"),
+        )
+        source(1, "MP4").performScrollTo().performClick()
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.error == LinkError.InvalidSource }
+        source(2, "WebM").performScrollTo().performClick()
+        awaitPlayback(link, "Prima")
+        assertEquals(alternate, link.state.value.video?.url.toString())
+        assertEquals(primary, link.state.value.libraryUrl)
+
+        compose.runOnUiThread {
+            requireNotNull(playerView(window.decorView)?.player).apply { seekTo(duration - 150) }
+        }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.title == "Seconda" }
+        awaitPlayback(link, "Seconda")
+        assertEquals(MediaFormat.MP4, link.state.value.video?.format)
+    }
+
     @Test fun resumesAWebmEpisodeAndRetriesTheNextEpisodeInItsQueue() {
         val window = compose.activity.window
         val storage = compose.activity.getSharedPreferences("catalog_queue_test", Context.MODE_PRIVATE)
@@ -1126,6 +1164,10 @@ class CatalogJourneyTest {
                     "/partial-series-feed" -> SERIES_SECOND_PAGE.replace("serie-3.json", "partial-series-end.json")
                         .toResponseBody("application/feed+json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
+                    "/serie-varianti.json" -> SERIES_SECOND_PAGE.replace(
+                        "\"attachments\":[",
+                        "\"attachments\":[{\"url\":\"https://publisher.example/fixture-unavailable.mp4\",\"mime_type\":\"video/mp4\"},",
+                    ).toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
                     "/serie-3.json" -> SERIES_THIRD_PAGE.toResponseBody("application/feed+json".toMediaType())
                     "/m4v-catalog.json" -> """{"version":"https://jsonfeed.org/version/1.1","items":[],"next_url":"m4v-catalog-2.json"}"""
