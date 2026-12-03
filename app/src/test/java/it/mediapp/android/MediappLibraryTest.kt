@@ -45,6 +45,25 @@ class MediappLibraryTest {
         assertTrue(preferences.values.none { "token=temporary" in it })
     }
 
+    @Test fun anUnstorableUpdateKeepsTheTransitionUntilAReplacementQueueExists() {
+        val previous = "https://example.com/previous.mp4"
+        val next = CatalogEpisode(1, 2, "Seconda", "https://example.com/second.mp4".toHttpUrl())
+        val temporary = CatalogEpisode(1, 3, "Terza", "https://example.com/third.mp4?fixture=temporary".toHttpUrl())
+        val library = openLibrary()
+        library.saveEpisodeQueue(listOf(next), previous)
+
+        library.saveEpisodeQueue(listOf(next, temporary))
+
+        val reopened = openLibrary()
+        assertEquals(listOf(next), reopened.episodeQueueFor(previous))
+        assertTrue(reopened.episodeQueueFor(next.videoUrl.toString()).isEmpty())
+        assertTrue(preferences.values.none { "fixture=temporary" in it })
+
+        reopened.saveEpisodeQueue(listOf(next))
+        assertTrue(openLibrary().episodeQueueFor(previous).isEmpty())
+        assertEquals(listOf(next), openLibrary().episodeQueueFor(next.videoUrl.toString()))
+    }
+
     @Test fun historyDeduplicatesAndPreservesTitleAndFavoriteAfterReload() {
         val library = openLibrary()
         val url = "https://example.com/watch"

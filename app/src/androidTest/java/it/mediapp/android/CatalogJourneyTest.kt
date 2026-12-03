@@ -729,6 +729,41 @@ class CatalogJourneyTest {
         assertEquals(MediaFormat.MP4, link.state.value.video?.format)
     }
 
+    @Test fun opensTheNextEpisodeFromHistoryAfterAnUnstorableQueueUpdate() {
+        val window = compose.activity.window
+        val storage = compose.activity.getSharedPreferences("catalog_transition_test", Context.MODE_PRIVATE)
+        storage.edit().clear().commit()
+        fun library() = MediappLibrary({ name -> storage.getString(name, null) }) { name, value ->
+            storage.edit().putString(name, value).apply()
+        }
+        val previous = "https://publisher.example/prima.webm"
+        val next = CatalogEpisode(1, 2, "Seconda", "https://publisher.example/seconda.mp4".toHttpUrl())
+        val temporary = CatalogEpisode(1, 3, "Terza", "https://publisher.example/terza.mp4?fixture=temporary".toHttpUrl())
+        library().apply {
+            record(previous, "Prima")
+            saveEpisodeQueue(listOf(next), previous)
+            saveEpisodeQueue(listOf(next, temporary))
+        }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library())
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        val navigation = hasAnyAncestor(hasTestTag("mediapp_bottom_navigation"))
+        compose.onNode(navigation and hasText(label(R.string.home_tab_library))).performClick()
+        val content = compose.onNodeWithTag("mediapp_screen_content")
+        content.performScrollToNode(hasText(label(R.string.home_tab_history)))
+        compose.onNodeWithText(label(R.string.home_tab_history)).performClick()
+        content.performScrollToNode(hasText(label(R.string.home_open_saved)))
+        compose.onNodeWithText(label(R.string.home_open_saved)).performClick()
+
+        awaitPlayback(link, "Seconda")
+        assertEquals(next.videoUrl, link.state.value.video?.url)
+        assertTrue(storage.all.values.none { it.toString().contains("fixture=temporary") })
+    }
+
     private fun awaitCatalog(search: SearchViewModel, title: String) {
         try {
             compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.state.value.report != null }

@@ -78,9 +78,10 @@ internal class MediappLibrary(
         val snapshot = sanitized.takeIf { it.isNotEmpty() }?.let { StoredEpisodeQueue(anchor, it) }
         val replaceAtAnchor = episodes.isEmpty() || snapshot != null
         val startsAtAnchor = episodes.firstOrNull()?.videoUrl?.toString() == anchor
+        val canRetireTransition = startsAtAnchor && (snapshot != null || storedEpisodeQueues.any { it.resumeFrom == anchor })
         val retained = storedEpisodeQueues.filterNot {
             if (it.resumeFrom == anchor) replaceAtAnchor
-            else startsAtAnchor && it.episodes.first().videoUrl.toString() == anchor
+            else canRetireTransition && it.episodes.first().videoUrl.toString() == anchor
         }
         val updated = (retained + listOfNotNull(snapshot)).takeLast(MAX_STORED_QUEUES)
         if (storedEpisodeQueues == updated) return

@@ -232,6 +232,8 @@ Se una pagina successiva non risponde entro il budget del feed, Mediapp annulla 
 
 La libreria conserva le dieci code di episodi salvate più di recente, ciascuna associata all’URL da cui riprendere. Al passaggio fra episodi la cronologia precedente rimane utile fino all’avvio dell’episodio successivo. La coda singola delle versioni precedenti viene letta e mantenuta al primo aggiornamento del salvataggio. Le regole sui link persistibili, inclusa l’esclusione delle query, restano quelle della libreria. [SharedPreferences](https://developer.android.com/training/data-storage/shared-preferences)
 
+Se un aggiornamento della coda non può essere salvato, la voce dell’episodio concluso permette ancora di riprendere dal successivo finché una coda valida è disponibile soltanto tramite quella voce.
+
 ### Cataloghi Atom autorizzati
 
 Mediapp riconosce i feed Atom configurati direttamente o dichiarati da una pagina HTTPS con un link `rel=alternate`. Usa gli allegati video `enclosure` con un tipo supportato e mantiene i collegamenti alle pagine della stessa origine del feed. La risoluzione delle URL relative rispetta `xml:base`. I feed dichiarati su un altro dominio richiedono la configurazione separata prevista per RSS. La riproduzione passa dalla sonda HTTPS e da Media3. [RFC 4287](https://www.rfc-editor.org/rfc/rfc4287.html)
