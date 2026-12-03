@@ -34,7 +34,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -728,6 +732,58 @@ class CatalogJourneyTest {
         awaitPlayback(link, "Film M4V · Copia M4V")
         assertEquals(MediaFormat.MP4, link.state.value.video?.format)
         assertEquals(mediaUrl, link.state.value.video?.url.toString())
+    }
+
+    @Test fun retriesTheSelectedEpisodeAfterDecoderInitializationFails() {
+        val window = compose.activity.window
+        val library = MediappLibrary({ null }) { _, _ -> }
+        val client = fixtureClient()
+        val direct = DirectMediaResolver(client)
+        val resolver = HtmlMediaResolver(client, direct)
+        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val link = LinkViewModel(resolver, direct, library)
+        val primary = "https://publisher.example/fixture-unavailable.mp4"
+        val alternative = "https://publisher.example/prima.webm".toHttpUrl()
+        compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
+
+        compose.runOnIdle { check(library.addSource("https://publisher.example/serie-varianti.json")) }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.title == SERIES } }
+        val card = hasTestTag("home-poster:https://publisher.example/serie")
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
+        compose.onNode(card).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima")).performClick()
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.source_option_with_format, 2, "WebM", alternative.host),
+        ).performScrollTo().performClick()
+        awaitPlayback(link, "Prima")
+
+        val bookmark = 12_000L
+        val originalPlayer = compose.runOnUiThread {
+            (playerView(window.decorView)?.player as ExoPlayer).apply {
+                seekTo(bookmark)
+                pause()
+            }
+        }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { library.entry(primary)?.positionMs == bookmark }
+        compose.runOnUiThread {
+            originalPlayer.createMessage { _, _ ->
+                throw ExoPlaybackException.createForRenderer(
+                    IllegalStateException("Fixture decoder initialization failure"),
+                    "Fixture decoder", 0, null, C.FORMAT_HANDLED, false,
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                )
+            }.send()
+        }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.error == LinkError.Playback }
+        assertEquals(alternative, link.state.value.retryUrl)
+        compose.onNodeWithText(label(R.string.retry_playback)).performScrollTo().performClick()
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { link.state.value.video != null }
+        val resumed = link.state.value
+        assertEquals(alternative, resumed.video?.url)
+        assertEquals(bookmark, link.resumePosition(resumed))
+        awaitPlayback(link, "Prima", fromPosition = bookmark)
+        assertTrue(compose.runOnUiThread { playerView(window.decorView)?.player !== originalPlayer })
+        assertEquals(listOf("Prima", "Seconda"), library.episodeQueueFor(primary).map(CatalogEpisode::title))
     }
 
     @Test fun resumesAnEpisodeAlternativeFromHistory() {

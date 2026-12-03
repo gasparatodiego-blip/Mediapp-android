@@ -51,6 +51,17 @@ internal fun playbackRetryDelayMs(error: Throwable, errorCount: Int): Long? {
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
+internal fun canRetryPlaybackFromUi(errorCode: Int, error: Throwable): Boolean {
+    if (errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) return playbackRetryDelayMs(error, 1) != null
+
+    // Recreate the player only on explicit retry. Keep failures from the network and policy terminal here.
+    return generateSequence(error) { it.cause }.take(16).none {
+        it is BlockedMediaRequest || it is ParserException || it is SSLException ||
+            it is HttpDataSource.InvalidResponseCodeException
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
 internal fun classifyPlaybackFailure(error: PlaybackException): LinkError {
     val causes = generateSequence<Throwable>(error) { it.cause }.take(16).toList()
     if (causes.any { it is BlockedMediaRequest }) return LinkError.Blocked
