@@ -7,13 +7,32 @@ import java.net.UnknownHostException
 import java.time.Instant
 import javax.net.ssl.SSLException
 import androidx.media3.common.ParserException
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackRetryTest {
+    @Test fun offersManualRetryForDecoderInitializationFailureWithoutRetryingNetworkLoads() {
+        val failure = IllegalStateException("Decoder released during initialization")
+        assertTrue(canRetryPlaybackFromUi(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, failure))
+        assertNull(playbackRetryDelayMs(failure, 1))
+    }
+
+    @Test fun keepsAccessFailuresAndUnsupportedFormatsOutOfDecoderRetry() {
+        val init = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        assertFalse(canRetryPlaybackFromUi(init, IOException(BlockedMediaRequest())))
+        assertFalse(canRetryPlaybackFromUi(init, SSLException("Rejected")))
+        assertFalse(canRetryPlaybackFromUi(init, ParserException.createForMalformedManifest(null, EOFException())))
+        assertFalse(canRetryPlaybackFromUi(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, IllegalStateException()))
+        assertFalse(canRetryPlaybackFromUi(PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED, IllegalStateException()))
+        assertTrue(canRetryPlaybackFromUi(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, SocketTimeoutException()))
+    }
+
     @Test fun retriesTransientFailuresTwice() {
         val failure = IOException(SocketTimeoutException())
         assertEquals(1_000L, playbackRetryDelayMs(failure, 1))

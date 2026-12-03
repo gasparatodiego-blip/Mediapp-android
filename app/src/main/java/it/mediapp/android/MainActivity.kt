@@ -459,7 +459,7 @@ private fun LinkScreen(
                     onCompleted = { model.playbackCompleted(state) },
                     onStarted = { model.playbackStarted(state) },
                     onError = { error ->
-                        model.playbackFailed(video, playbackRetryDelayMs(error, 1) != null, classifyPlaybackFailure(error))
+                        model.playbackFailed(video, canRetryPlaybackFromUi(error.errorCode, error), classifyPlaybackFailure(error))
                     },
                 )
                 TextButton(onClick = {
