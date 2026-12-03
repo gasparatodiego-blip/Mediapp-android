@@ -667,7 +667,7 @@ class CatalogJourneyTest {
     @Test fun playsALoadedEpisodeAndReportsFailedContinuationForAMissingTitle() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        val source = SavedSource("https://publisher.example/partial-series.json")
+        val source = SavedSource("https://publisher.example/partial-series")
         val client = fixtureClient().newBuilder().apply {
             interceptors().add(0, Interceptor { chain ->
                 val request = chain.request()
@@ -690,11 +690,11 @@ class CatalogJourneyTest {
             withTimeout(MILESTONE_TIMEOUT_MS) { coordinator.search("Titolo assente", listOf(source)) }
         }
         assertEquals(SearchSourceStatus.NetworkError, missing.sources.single().status)
-        browseSource(source.url)
-        awaitCatalog(search, SERIES)
-        val card = hasTestTag("remote-search-result:https://publisher.example/serie")
+        compose.runOnIdle { check(library.addSource(source.url)) }
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) { search.homeCatalog.value.results.any { it.title == SERIES } }
+        val card = hasTestTag("home-poster:https://publisher.example/serie")
         compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
-        compose.onNode(hasAnyAncestor(card) and hasText(SERIES)).performClick()
+        compose.onNode(card).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
             .performClick()
         awaitPlayback(link, "Prima")
@@ -1086,7 +1086,9 @@ class CatalogJourneyTest {
                         "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]},
                         "videos":{"results":[{"name":"Trailer di collaudo","type":"Trailer","site":"YouTube","key":"abcdefghi_1"}]}}"""
                         .toResponseBody("application/json".toMediaType())
-                    "/partial-series.json" -> SERIES_SECOND_PAGE.replace("serie-3.json", "partial-series-end.json")
+                    "/partial-series" -> """<head><link rel="alternate" type="application/feed+json" href="/partial-series-feed"></head>"""
+                        .toResponseBody("text/html".toMediaType())
+                    "/partial-series-feed" -> SERIES_SECOND_PAGE.replace("serie-3.json", "partial-series-end.json")
                         .toResponseBody("application/feed+json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())

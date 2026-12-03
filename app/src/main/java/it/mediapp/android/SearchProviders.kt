@@ -11,6 +11,7 @@ import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.TimeSource
+import kotlin.time.TimeMark
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -37,7 +38,7 @@ private val commonsFreeLicense = Regex("CC (?:BY(?:-SA)? [1-4]\\.[05]|Zero)|CC0(
 private val archiveFreeLicensePath = Regex("/(?:licenses/(?:by|by-sa)/[1-4]\\.[05]|publicdomain/(?:zero|mark)/1\\.0|licenses/publicdomain)/?")
 private val archiveIdentifier = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
-private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogProvider {
+internal class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogProvider {
     override fun supports(source: HttpUrl): Boolean =
         MediaUrlPolicy.allows(source) && source.encodedPath.endsWith(".json", ignoreCase = true)
 
@@ -47,8 +48,13 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
 
     override suspend fun search(source: HttpUrl, query: String): List<SearchResult> = readFeed(source, query)
 
-    private suspend fun readFeed(source: HttpUrl, query: String? = null): List<SearchResult> {
-        val (items, continuationFailure) = readFeedItems(source)
+    suspend fun readFeed(
+        source: HttpUrl,
+        query: String? = null,
+        firstPage: VideoFeedPage? = null,
+        started: TimeMark = TimeSource.Monotonic.markNow(),
+    ): List<SearchResult> {
+        val (items, continuationFailure) = readFeedItems(source, firstPage, started)
         val results = linkedMapOf<HttpUrl, SearchResult>()
         val episodesBySeries = mutableMapOf<HttpUrl, MutableList<CatalogEpisode>>()
         items.forEach { element ->
@@ -87,10 +93,9 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
         return entries
     }
 
-    private suspend fun readFeedItems(source: HttpUrl): VideoFeedItems {
-        val started = TimeSource.Monotonic.markNow()
-        var page = readFeedPage(source, source)
-        val visited = mutableSetOf(source, page.url)
+    private suspend fun readFeedItems(source: HttpUrl, firstPage: VideoFeedPage?, started: TimeMark): VideoFeedItems {
+        var page = firstPage ?: readFeedPage(source, source)
+        val visited = mutableSetOf(source, page.requestedUrl, page.url)
         val items = page.items.take(MAX_FEED_ITEMS).toMutableList()
 
         // The first page keeps the coordinator's deadline. Stop pagination early enough to return it.
@@ -115,14 +120,20 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
 
     private suspend fun readFeedPage(url: HttpUrl, source: HttpUrl): VideoFeedPage {
         val (effectiveUrl, json) = client.getSearchJsonPage(url, FixedRedirectOrigin(source))
-        if (json.stringValue("version") !in VIDEO_FEED_VERSIONS) throw SearchIncompatibleException()
-        val items = json.arrayValue("items") ?: throw SearchIncompatibleException()
-        return VideoFeedPage(effectiveUrl, items, json.stringValue("next_url"))
+        return VideoFeedPage.decode(url, effectiveUrl, json)
     }
 
     private data class VideoFeedItems(val items: List<JsonElement>, val continuationFailure: IOException? = null)
 
-    private data class VideoFeedPage(val url: HttpUrl, val items: JsonArray, val nextUrl: String?)
+    data class VideoFeedPage(val requestedUrl: HttpUrl, val url: HttpUrl, val items: JsonArray, val nextUrl: String?) {
+        companion object {
+            fun decode(requestedUrl: HttpUrl, url: HttpUrl, json: JsonObject): VideoFeedPage {
+                if (json.stringValue("version") !in VIDEO_FEED_VERSIONS) throw SearchIncompatibleException()
+                val items = json.arrayValue("items") ?: throw SearchIncompatibleException()
+                return VideoFeedPage(requestedUrl, url, items, json.stringValue("next_url"))
+            }
+        }
+    }
 
     private fun JsonObject.toFeedResult(title: String, page: HttpUrl): SearchResult = SearchResult(
         title = title,
