@@ -234,6 +234,8 @@ Se una pagina successiva non risponde entro il budget del feed, Mediapp annulla 
 
 Un JSON Feed può essere configurato anche senza il suffisso `.json`. Una pagina HTTPS della stessa origine può dichiararlo con `rel=alternate`. Mediapp preferisce le dichiarazioni `application/feed+json` rispetto a `application/json` e verifica la versione JSON Feed prima di leggere gli allegati. La ricerca usa anche i titoli degli episodi e il resolver riutilizza la prima risposta durante la paginazione. [JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/)
 
+Se una pagina dichiara più feed, Mediapp può verificarne fino a due sulla stessa origine prima di scegliere quello con allegati video o episodi compatibili. Se l’alternativa fallisce, conserva i collegamenti alle pagine già trovati. [HTML Standard](https://html.spec.whatwg.org/multipage/links.html#link-type-alternate)
+
 ### Ripresa di più serie dalla cronologia
 
 La libreria conserva le dieci code di episodi salvate più di recente, ciascuna associata all’URL da cui riprendere. Al passaggio fra episodi la cronologia precedente rimane utile fino all’avvio dell’episodio successivo. La coda singola delle versioni precedenti viene letta e mantenuta al primo aggiornamento del salvataggio. Le regole sui link persistibili, inclusa l’esclusione delle query, restano quelle della libreria. [SharedPreferences](https://developer.android.com/training/data-storage/shared-preferences)

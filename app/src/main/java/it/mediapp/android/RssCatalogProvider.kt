@@ -20,7 +20,7 @@ private const val MAX_FEED_ENTRIES = 120
 private const val MAX_ATOM_PAGES = 3
 private const val MAX_ATOM_ENTRY_TITLE_LENGTH = 100
 private const val MAX_ATOM_CLIP_LABEL_LENGTH = 32
-private const val ATOM_REQUEST_BUDGET_MS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_000L
+private const val FEED_REQUEST_BUDGET_MS = CATALOG_REQUEST_TIMEOUT_MILLIS - 1_000L
 private const val MAX_HTML_HEAD_BYTES = 128L * 1024
 private const val RSS_MIME = "application/rss+xml"
 private const val ATOM_MIME = "application/atom+xml"
@@ -68,21 +68,26 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
             throw SearchUnsupportedException()
         }
 
-        var validFeed = false
         var lastFailure: IOException? = null
-        for (feed in localFeeds.take(2)) {
-            val (document, entries) = try {
-                val document = requestFeedPage(feed, origin)
-                document to readFeed(document, origin, started, query)
+        var pages = emptyList<SearchResult>()
+        for ((index, feed) in localFeeds.take(2).withIndex()) {
+            val entries = try {
+                val document = if (index == 0) requestFeedPage(feed, origin) else {
+                    val remaining = FEED_REQUEST_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
+                    withTimeoutOrNull(remaining) { requestFeedPage(feed, origin) }
+                        ?: throw SocketTimeoutException("Alternate feed request timed out")
+                }
+                readFeed(document, origin, started, query).filterXmlTitles(document, query)
             } catch (failure: IOException) {
                 lastFailure = failure
                 continue
             }
-            validFeed = true
-            if (entries.isNotEmpty()) return entries.filterXmlTitles(document, query)
+            if (entries.any { it.directVideo || it.episodes.isNotEmpty() }) return entries
+            if (pages.isEmpty()) pages = entries
         }
-        if (validFeed) return emptyList()
-        throw lastFailure ?: SearchUnsupportedException()
+        if (pages.isNotEmpty()) return pages
+        lastFailure?.let { throw it }
+        return emptyList()
     }
 
     private suspend fun requestFeedPage(url: HttpUrl, origin: FixedRedirectOrigin): CatalogEntryPoint.Feed =
@@ -115,7 +120,7 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         for (pageNumber in 2..MAX_ATOM_PAGES) {
             if (entries.size >= MAX_FEED_ENTRIES) break
             val next = page.next?.takeIf { MediaUrlPolicy.sameOrigin(first.url, it) && visited.add(it) } ?: break
-            val remaining = ATOM_REQUEST_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
+            val remaining = FEED_REQUEST_BUDGET_MS - started.elapsedNow().inWholeMilliseconds
             page = try {
                 withTimeoutOrNull(remaining) {
                     (requestFeedPage(next, origin) as? CatalogEntryPoint.Feed.Xml)?.page ?: throw SearchIncompatibleException()
@@ -146,8 +151,8 @@ internal class RssCatalogProvider(private val client: OkHttpClient) : CatalogPro
         val source = body.source()
         source.request(MAX_HTML_HEAD_BYTES)
         val prefix = source.readString(minOf(source.buffer.size, MAX_HTML_HEAD_BYTES), mime.charset() ?: Charsets.UTF_8)
-        return Jsoup.parse(prefix, request.url.toString()).head().select("link[rel][href]")
-            .asSequence()
+        val links = Jsoup.parse(prefix, request.url.toString()).head().select("link[rel][href]")
+        return links.asSequence()
             .filter { it.attr("rel").split(Regex("\\s+")).any { token -> token.equals("alternate", ignoreCase = true) } }
             .map { it to it.attr("type").substringBefore(';').trim().lowercase() }
             .filter { (_, type) -> type in declaredFeedTypes }

@@ -1086,8 +1086,13 @@ class CatalogJourneyTest {
                         "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]},
                         "videos":{"results":[{"name":"Trailer di collaudo","type":"Trailer","site":"YouTube","key":"abcdefghi_1"}]}}"""
                         .toResponseBody("application/json".toMediaType())
-                    "/partial-series" -> """<head><link rel="alternate" type="application/feed+json" href="/partial-series-feed"></head>"""
+                    "/partial-series" -> """<head>
+                        <link rel="alternate" type="application/rss+xml" href="/partial-series-articles">
+                        <link rel="alternate" type="application/feed+json" href="/partial-series-feed">
+                        </head>"""
                         .toResponseBody("text/html".toMediaType())
+                    "/partial-series-articles" -> """<rss><channel><item><title>Articolo</title>
+                        <link>/articolo</link></item></channel></rss>""".toResponseBody("application/rss+xml".toMediaType())
                     "/partial-series-feed" -> SERIES_SECOND_PAGE.replace("serie-3.json", "partial-series-end.json")
                         .toResponseBody("application/feed+json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
