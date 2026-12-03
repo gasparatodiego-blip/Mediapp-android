@@ -48,7 +48,7 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
     override suspend fun search(source: HttpUrl, query: String): List<SearchResult> = readFeed(source, query)
 
     private suspend fun readFeed(source: HttpUrl, query: String? = null): List<SearchResult> {
-        val (items, timedOut) = readFeedItems(source)
+        val (items, continuationFailure) = readFeedItems(source)
         val results = linkedMapOf<HttpUrl, SearchResult>()
         val episodesBySeries = mutableMapOf<HttpUrl, MutableList<CatalogEpisode>>()
         items.forEach { element ->
@@ -83,7 +83,7 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
             query == null || result.title.contains(query, ignoreCase = true) ||
                 result.episodes.any { it.title.contains(query, ignoreCase = true) }
         }
-        if (timedOut && entries.isEmpty()) throw SocketTimeoutException("Video feed request timeout")
+        if (entries.isEmpty() && continuationFailure != null) throw continuationFailure
         return entries
     }
 
@@ -103,9 +103,9 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
             val remainingBudget = VIDEO_FEED_REQUEST_TIMEOUT_MILLIS - started.elapsedNow().inWholeMilliseconds
             page = try {
                 withTimeoutOrNull(remainingBudget) { readFeedPage(continuation, source) }
-                    ?: return VideoFeedItems(items, timedOut = true)
-            } catch (_: IOException) {
-                return VideoFeedItems(items)
+                    ?: throw SocketTimeoutException("Video feed continuation timed out")
+            } catch (failure: IOException) {
+                return VideoFeedItems(items, failure)
             }
             if (page.url != continuation && !visited.add(page.url)) return VideoFeedItems(items)
             items.addAll(page.items.take(MAX_FEED_ITEMS - items.size))
@@ -120,7 +120,7 @@ private class VideoJsonFeedProvider(private val client: OkHttpClient) : CatalogP
         return VideoFeedPage(effectiveUrl, items, json.stringValue("next_url"))
     }
 
-    private data class VideoFeedItems(val items: List<JsonElement>, val timedOut: Boolean = false)
+    private data class VideoFeedItems(val items: List<JsonElement>, val continuationFailure: IOException? = null)
 
     private data class VideoFeedPage(val url: HttpUrl, val items: JsonArray, val nextUrl: String?)
 

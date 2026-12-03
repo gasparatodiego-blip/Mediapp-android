@@ -664,41 +664,41 @@ class CatalogJourneyTest {
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
     }
 
-    @Test fun playsAnEpisodeFromTheLoadedPageWhenTheNextPageStalls() {
+    @Test fun playsALoadedEpisodeAndReportsFailedContinuationForAMissingTitle() {
         val window = compose.activity.window
         val library = MediappLibrary({ null }) { _, _ -> }
-        val releaseResponse = CountDownLatch(1)
-        val continuationRequested = CountDownLatch(1)
+        val source = SavedSource("https://publisher.example/partial-series.json")
         val client = fixtureClient().newBuilder().apply {
             interceptors().add(0, Interceptor { chain ->
-                if (chain.request().url.encodedPath == "/stalled-series-end.json") {
-                    continuationRequested.countDown()
-                    releaseResponse.await(30, TimeUnit.SECONDS)
-                    throw IOException("Fixture request cancelled")
+                val request = chain.request()
+                if (request.url.encodedPath == "/partial-series-end.json") {
+                    Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(503).message("Fixture")
+                        .body(ByteArray(0).toResponseBody()).build()
+                } else {
+                    chain.proceed(request)
                 }
-                chain.proceed(chain.request())
             })
         }.build()
         val direct = DirectMediaResolver(client)
         val resolver = HtmlMediaResolver(client, direct)
-        val search = SearchViewModel(SearchCoordinator(publicSearchProviders(client)))
+        val coordinator = SearchCoordinator(publicSearchProviders(client))
+        val search = SearchViewModel(coordinator)
         val link = LinkViewModel(resolver, direct, library)
         compose.setContent { MediappScreen(link, search, SourceScanner(resolver), client, window) }
 
-        try {
-            browseSource("https://publisher.example/stalled-series.json")
-            awaitCatalog(search, SERIES)
-            assertEquals(0L, continuationRequested.count)
-            val card = hasTestTag("remote-search-result:https://publisher.example/serie")
-            compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
-            compose.onNode(hasAnyAncestor(card) and hasText(SERIES)).performClick()
-            compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
-                .performClick()
-            awaitPlayback(link, "Prima")
-            assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
-        } finally {
-            releaseResponse.countDown()
+        val missing = runBlocking {
+            withTimeout(MILESTONE_TIMEOUT_MS) { coordinator.search("Titolo assente", listOf(source)) }
         }
+        assertEquals(SearchSourceStatus.NetworkError, missing.sources.single().status)
+        browseSource(source.url)
+        awaitCatalog(search, SERIES)
+        val card = hasTestTag("remote-search-result:https://publisher.example/serie")
+        compose.onNodeWithTag("mediapp_screen_content").performScrollToNode(card)
+        compose.onNode(hasAnyAncestor(card) and hasText(SERIES)).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.search_catalog_episode, 1, "Prima"))
+            .performClick()
+        awaitPlayback(link, "Prima")
+        assertEquals(MediaFormat.WEBM, link.state.value.video?.format)
     }
 
     @Test fun resumesAWebmEpisodeAndRetriesTheNextEpisodeInItsQueue() {
@@ -1086,7 +1086,7 @@ class CatalogJourneyTest {
                         "credits":{"cast":[{"name":"Attrice di prova","character":"Personaggio"}]},
                         "videos":{"results":[{"name":"Trailer di collaudo","type":"Trailer","site":"YouTube","key":"abcdefghi_1"}]}}"""
                         .toResponseBody("application/json".toMediaType())
-                    "/stalled-series.json" -> SERIES_SECOND_PAGE.replace("serie-3.json", "stalled-series-end.json")
+                    "/partial-series.json" -> SERIES_SECOND_PAGE.replace("serie-3.json", "partial-series-end.json")
                         .toResponseBody("application/feed+json".toMediaType())
                     "/serie.json" -> SERIES_FEED.toResponseBody("application/feed+json".toMediaType())
                     "/serie-2.json" -> SERIES_SECOND_PAGE.toResponseBody("application/feed+json".toMediaType())
