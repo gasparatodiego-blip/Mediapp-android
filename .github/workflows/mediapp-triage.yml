@@ -1,0 +1,102 @@
+name: Mediapp triage
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mediapp-triage.yml
+      - scripts/automation/**
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name != 'schedule' || vars.MEDIAPP_ENABLE_SCHEDULED_CI == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify consecutive cycles and checkpoint recovery
+        run: python3 -m unittest discover -v -s scripts/automation
+
+      - name: Run the first fixture cycle
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/automation/preview.py first "$RUNNER_TEMP/checkpoint.json"
+      - name: Save the fixture checkpoint
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: mediapp-triage-preview
+          path: ${{ runner.temp }}/checkpoint.json
+          if-no-files-found: error
+          retention-days: 3
+
+  verify-resume:
+    if: github.event_name == 'pull_request'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Restore the fixture checkpoint
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: mediapp-triage-preview
+          path: ${{ runner.temp }}/mediapp-triage-preview
+      - name: Resume the fixture in a separate job
+        run: python3 scripts/automation/preview.py resume "$RUNNER_TEMP/mediapp-triage-preview/checkpoint.json"
+
+  triage:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    concurrency:
+      group: mediapp-triage-default-branch
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Find the last successful checkpoint run
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/automation/triage.py previous
+      - name: Restore the prior checkpoint
+        if: steps.prior.outputs.run_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: mediapp-triage-checkpoint
+          path: ${{ runner.temp }}/mediapp-triage/previous
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.prior.outputs.run_id }}
+      - name: Reconcile the queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_RUN: ${{ steps.prior.outputs.run_id }}
+        run: |
+          args=()
+          if [[ -n "$PRIOR_RUN" ]]; then args+=(--prior-run "$PRIOR_RUN"); fi
+          python3 scripts/automation/triage.py checkpoint "${args[@]}" \
+            --previous "$RUNNER_TEMP/mediapp-triage/previous/checkpoint.json" \
+            --checkpoint "$RUNNER_TEMP/mediapp-triage/current/checkpoint.json"
+      - name: Save checkpoint
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: mediapp-triage-checkpoint
+          path: ${{ runner.temp }}/mediapp-triage/current/checkpoint.json
+          if-no-files-found: error
+          retention-days: 14

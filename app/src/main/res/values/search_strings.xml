@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_query">Cerca film, serie o video</string>
+    <string name="search_catalog_browse">Sfoglia catalogo</string>
+    <string name="search_catalog_refresh">Aggiorna catalogo</string>
+    <string name="search_catalog_loading">Caricamento del catalogo…</string>
+    <string name="search_catalog_empty">Nessun video disponibile nel catalogo</string>
+    <string name="search_catalog_year">Anno %1$d</string>
+    <string name="search_catalog_no_description">Trama non disponibile</string>
+    <string name="search_catalog_play">Play</string>
+    <string name="search_catalog_season">Stagione %1$d</string>
+    <string name="search_catalog_episode">Episodio %1$d · %2$s</string>
+    <string name="search_catalog_close">Chiudi</string>
+    <plurals name="search_catalog_results">
+        <item quantity="one">%1$d video nel catalogo</item>
+        <item quantity="other">%1$d video nel catalogo</item>
+    </plurals>
+    <string name="search_submit">Cerca nelle sorgenti</string>
+    <string name="search_requires_source">Aggiungi una sorgente compatibile dalla scheda Sorgenti.</string>
+    <string name="search_query_too_long">Usa al massimo %1$d caratteri.</string>
+    <string name="search_running">Ricerca di «%1$s» in corso…</string>
+    <string name="search_no_results">Nessun risultato per «%1$s»</string>
+    <plurals name="search_results">
+        <item quantity="one">%1$d risultato per «%2$s»</item>
+        <item quantity="other">%1$d risultati per «%2$s»</item>
+    </plurals>
+    <string name="search_source_status">Esito per sorgente</string>
+    <plurals name="search_source_found">
+        <item quantity="one">%1$d risultato</item>
+        <item quantity="other">%1$d risultati</item>
+    </plurals>
+    <string name="search_source_empty">Nessun risultato</string>
+    <string name="search_source_unsupported">Manca un adattatore per la ricerca su questa sorgente. Puoi provare Apri sito dalla scheda Sorgenti.</string>
+    <string name="search_source_invalid">Indirizzo della sorgente non valido</string>
+    <string name="search_source_timeout">Tempo di attesa scaduto</string>
+    <string name="search_source_network_error">Errore di rete</string>
+    <string name="search_source_incompatible">Risposta della sorgente non compatibile</string>
+    <string name="search_supported_sources">La ricerca per titolo è disponibile su Wikimedia Commons e nella raccolta Prelinger di Internet Archive.</string>
+    <string name="search_wikimedia_commons">Wikimedia Commons</string>
+    <string name="search_internet_archive">Internet Archive (Prelinger)</string>
+    <string name="search_add_provider">Aggiungi %1$s</string>
+    <string name="search_source_list_full">Rimuovi una sorgente per aggiungerne un’altra. Limite di %1$d sorgenti.</string>
+    <string name="search_cancel">Annulla ricerca</string>
+</resources>
