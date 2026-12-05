@@ -97,6 +97,14 @@ class PlaybackTest {
     }
 
     @Test fun playsSintelFromTheW3cMediaEventsPage() {
+        assumeTrue(
+            "Host www.w3.org irraggiungibile da questo ambiente: porta 443 non raggiungibile",
+            hostReachable("www.w3.org"),
+        )
+        assumeTrue(
+            "Host media.w3.org irraggiungibile da questo ambiente: porta 443 non raggiungibile",
+            hostReachable("media.w3.org"),
+        )
         enterLink("https://www.w3.org/2010/05/video/mediaevents.html")
         assertVideoPlays()
     }
