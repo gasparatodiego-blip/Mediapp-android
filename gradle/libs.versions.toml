@@ -27,6 +27,7 @@ media3-dash = { module = "androidx.media3:media3-exoplayer-dash", version.ref = 
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 media3-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 desugar-jdk = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugar-jdk" }

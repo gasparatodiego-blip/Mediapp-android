@@ -2,8 +2,8 @@ package it.mediapp.android
 
 import java.io.IOException
 import java.net.InetAddress
-import java.net.Proxy
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import okhttp3.Dns
 import okhttp3.HttpUrl
@@ -18,23 +18,26 @@ internal val MEDIAPP_USER_AGENT =
     "Mediapp/${BuildConfig.VERSION_NAME} (Android; https://github.com/gasparatodiego-blip/Mediapp-android)"
 
 internal object MediaUrlPolicy {
+    private val ipv4Literal = Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")
+
     fun parse(input: String): HttpUrl? {
         val trimmed = input.trim()
+        if (trimmed.isEmpty()) return null
         val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
-        if (!uri.scheme.equals("https", ignoreCase = true) || uri.rawAuthority.isNullOrBlank() ||
-            '@' in uri.rawAuthority || uri.rawFragment != null
-        ) return null
-
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.rawAuthority.isNullOrBlank()) return null
+        if ('@' in uri.rawAuthority || uri.rawFragment != null) return null
         return trimmed.toHttpUrlOrNull()?.takeIf(::allows)
     }
 
     fun allows(url: HttpUrl): Boolean {
+        if (!url.isHttps || url.port != 443) return false
+        if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null) return false
         val host = url.host.trimEnd('.')
-        return url.isHttps && url.port == 443 && url.username.isEmpty() && url.password.isEmpty() &&
-            url.fragment == null && host.contains('.') && ':' !in host &&
-            host != "localhost" && !host.endsWith(".localhost") &&
-            !host.endsWith(".local") && !host.endsWith(".internal") &&
-            host.toInetLiteralOrNull()?.let(::isPublic) != false
+        if (host.isEmpty()) return false
+        if (':' in host) return literalIsPublic(host)
+        if (!host.contains('.') || host == "localhost") return false
+        if (host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return false
+        return literalIsPublic(host)
     }
 
     fun sameOrigin(first: HttpUrl, second: HttpUrl): Boolean =
@@ -51,25 +54,26 @@ internal object MediaUrlPolicy {
         return from.resolve(location)?.takeIf(::allows)
     }
 
-    private fun String.toInetLiteralOrNull(): InetAddress? =
-        if (matches(Regex("[0-9.]+"))) {
-            runCatching { InetAddress.getByName(this) }.getOrNull()
-        } else {
-            null
-        }
+    private fun literalIsPublic(host: String): Boolean {
+        if (!ipv4Literal.matches(host) && ':' !in host) return true
+        val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
+        return isPublic(address)
+    }
 
     fun isPublic(address: InetAddress): Boolean {
         val bytes = address.address.map { it.toInt() and 0xff }
-        val first = bytes[0]
-        val second = bytes[1]
-        val third = bytes[2]
         if (bytes.size == 16) {
-            // Accept global unicast. Reject special-purpose, documentation and transition prefixes.
+            val first = bytes[0]
+            val second = bytes[1]
+            val third = bytes[2]
             return first in 0x20..0x3f &&
                 !(first == 0x20 && second == 1 && (third < 2 || third == 0x0d && bytes[3] == 0xb8)) &&
                 !(first == 0x20 && second == 2) && !(first == 0x3f && second == 0xff)
         }
-        return first in 1..223 && first !in setOf(10, 127) &&
+        val first = bytes[0]
+        val second = bytes[1]
+        val third = bytes[2]
+        return first in 1..223 && first != 10 && first != 127 &&
             !(first == 100 && second in 64..127) &&
             !(first == 169 && second == 254) &&
             !(first == 172 && second in 16..31) &&
@@ -83,6 +87,22 @@ internal object MediaUrlPolicy {
 internal class BlockedMediaRequest : IOException()
 
 internal data class FixedRedirectOrigin(val url: HttpUrl)
+
+internal class PinningDns(private val ttlMillis: Long = 60_000) : Dns {
+    private class Entry(val addresses: List<InetAddress>, val atNanos: Long)
+    private val cache = ConcurrentHashMap<String, Entry>()
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val now = System.nanoTime()
+        cache[hostname]?.let { entry ->
+            if ((now - entry.atNanos) / 1_000_000 < ttlMillis) return entry.addresses
+        }
+        val addresses = Dns.SYSTEM.lookup(hostname)
+        if (addresses.isEmpty() || addresses.any { !MediaUrlPolicy.isPublic(it) }) throw BlockedMediaRequest()
+        cache[hostname] = Entry(addresses, now)
+        return addresses
+    }
+}
 
 internal class MediaRedirects : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -103,11 +123,13 @@ internal class MediaRedirects : Interceptor {
             response.close()
             if (hop == MAX_REDIRECTS || location == null) throw BlockedMediaRequest()
             val target = MediaUrlPolicy.redirect(request.url, location) ?: throw BlockedMediaRequest()
-            request = request.newBuilder().url(target)
-                .removeHeader("Authorization")
-                .removeHeader("Cookie")
-                .removeHeader("Referer")
-                .build()
+            val builder = request.newBuilder().url(target)
+            if (MediaUrlPolicy.sameOrigin(target, request.url)) {
+                builder.header("Referer", request.url.toString())
+            } else {
+                builder.removeHeader("Authorization").removeHeader("Cookie").removeHeader("Referer")
+            }
+            request = builder.build()
         }
         throw BlockedMediaRequest()
     }
@@ -118,19 +140,13 @@ internal class MediaRedirects : Interceptor {
     }
 }
 
-internal fun mediaClient(): OkHttpClient = OkHttpClient.Builder()
+private val sharedDns = PinningDns()
+
+internal fun mediaClient(readTimeoutSeconds: Long = 10): OkHttpClient = OkHttpClient.Builder()
     .followRedirects(false)
     .followSslRedirects(false)
-    .proxy(Proxy.NO_PROXY)
-    .dns(object : Dns {
-        override fun lookup(hostname: String): List<InetAddress> =
-            Dns.SYSTEM.lookup(hostname).also { addresses ->
-                if (addresses.isEmpty() || addresses.any { !MediaUrlPolicy.isPublic(it) }) {
-                    throw BlockedMediaRequest()
-                }
-            }
-    })
+    .dns(sharedDns)
     .connectTimeout(10, TimeUnit.SECONDS)
-    .readTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
     .addInterceptor(MediaRedirects())
     .build()
