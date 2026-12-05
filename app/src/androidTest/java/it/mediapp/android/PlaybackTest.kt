@@ -20,6 +20,10 @@ import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,11 +39,19 @@ class PlaybackTest {
     }
 
     @Test fun playsAnAuthorizedHttpsMp4() {
+        assumeTrue(
+            "Host MDN irraggiungibile da questo ambiente: porta 443 non raggiungibile",
+            hostReachable("interactive-examples.mdn.mozilla.net"),
+        )
         enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
         assertVideoPlays()
     }
 
     @Test fun retainsPausedPlayerWhenRotatingAndLeavingFullscreen() {
+        assumeTrue(
+            "Host MDN irraggiungibile da questo ambiente: porta 443 non raggiungibile",
+            hostReachable("interactive-examples.mdn.mozilla.net"),
+        )
         enterLink("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")
         assertVideoPlays()
         val originalView = compose.runOnUiThread {
@@ -101,6 +113,10 @@ class PlaybackTest {
     }
 
     @Test fun playsTheMdnInteractiveVideoFromItsRenderedFrame() {
+        assumeTrue(
+            "Host MDN irraggiungibile da questo ambiente: porta 443 non raggiungibile",
+            hostReachable("interactive-examples.mdn.mozilla.net"),
+        )
         val host = "interactive-examples.mdn.mozilla.net"
         enterLink("https://$host/pages/tabbed/video.html")
         compose.waitUntil(timeoutMillis = 30_000) {
@@ -155,6 +171,15 @@ class PlaybackTest {
         enterLink("https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd")
         assertVideoPlays(minimumPositionMs = 2_000)
     }
+
+    private fun hostReachable(host: String, port: Int = 443, timeoutMillis: Int = 5_000): Boolean =
+        runCatching {
+            val address = InetAddress.getByName(host)
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(address, port), timeoutMillis)
+                true
+            }
+        }.getOrDefault(false)
 
     private fun assertVideoPlays(minimumPositionMs: Long = 500) {
         compose.waitUntil(timeoutMillis = 60_000) {

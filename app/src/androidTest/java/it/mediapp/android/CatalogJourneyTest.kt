@@ -1234,6 +1234,11 @@ class CatalogJourneyTest {
                 if (url.encodedPath == "/fixture-unavailable.mp4") {
                     return@addInterceptor response.code(404).body(ByteArray(0).toResponseBody()).build()
                 }
+                if (url.host == "archive.org" && url.encodedPath == "/details/prelinger" && url.query == null) {
+                    return@addInterceptor response
+                        .body("<title>Prelinger Archives</title>".toResponseBody("text/html".toMediaType()))
+                        .build()
+                }
                 val body = when (url.encodedPath) {
                     "/raw/example" -> ("https://archive.org/details/prelinger\nhttps://commons.wikimedia.org/\n" +
                         "https://commons.wikimedia.org").toResponseBody("text/plain".toMediaType())
