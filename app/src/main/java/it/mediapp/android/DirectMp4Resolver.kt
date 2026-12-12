@@ -52,7 +52,9 @@ internal class DirectMp4Resolver(client: OkHttpClient) : MediaResolver {
         if (!source.request(12)) return MediaResolution.Unsupported
         val header = source.readByteArray(12)
         return if (String(header, 4, 4, Charsets.US_ASCII) == "ftyp") {
-            MediaResolution.Mp4(response.request.url)
+            MediaResolution.Candidates(
+                listOf(MediaCandidate(response.request.url, MediaKind.Mp4, referer = null, score = 0)),
+            )
         } else {
             MediaResolution.Unsupported
         }

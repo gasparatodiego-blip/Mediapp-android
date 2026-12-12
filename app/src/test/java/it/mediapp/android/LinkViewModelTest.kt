@@ -7,10 +7,12 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -27,6 +29,25 @@ class LinkViewModelTest {
         model.edit("http://example.com/video.mp4")
         model.analyze()
         assertEquals(LinkError.Invalid, model.state.value.error)
+    }
+
+    @Test fun singleCandidateOpensDirectlyAndPlaybackErrorsStayScoped() {
+        val url = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4".toHttpUrl()
+        val candidate = MediaCandidate(url, MediaKind.Mp4, referer = null, score = 0)
+        val model = LinkViewModel(object : MediaResolver {
+            override suspend fun resolve(url: HttpUrl): MediaResolution =
+                MediaResolution.Candidates(listOf(candidate))
+        })
+        model.edit(url.toString())
+        model.analyze()
+        assertSame(candidate, model.state.value.video)
+        assertFalse(model.state.value.analyzing)
+
+        model.playbackFailed(MediaCandidate(url, MediaKind.Mp4, referer = null, score = 0))
+        assertSame(candidate, model.state.value.video)
+        model.playbackFailed(candidate)
+        assertNull(model.state.value.video)
+        assertEquals(LinkError.Playback, model.state.value.error)
     }
 
     @Test fun cancelStopsInFlightResolutionAndKeepsInput() {
