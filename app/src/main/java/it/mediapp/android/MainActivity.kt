@@ -130,7 +130,7 @@ private fun LinkScreen(state: LinkState, model: LinkViewModel, client: OkHttpCli
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(video: MediaResolution.Mp4, client: OkHttpClient, onError: () -> Unit) {
+private fun VideoPlayer(video: MediaCandidate, client: OkHttpClient, onError: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(video, client) {
