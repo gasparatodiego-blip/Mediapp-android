@@ -106,6 +106,17 @@ class PlaybackTest {
             hostReachable("media.w3.org"),
         )
         enterLink("https://www.w3.org/2010/05/video/mediaevents.html")
+        // The W3C page declares distinct MP4 and WebM sources. The app deliberately
+        // asks the user to select when more than one supported candidate is found.
+        val host = "media.w3.org"
+        val mp4Label = compose.activity.getString(R.string.source_option_with_format, 1, "MP4", host)
+        val webmLabel = compose.activity.getString(R.string.source_option_with_format, 2, "WebM", host)
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(hasText(mp4Label)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(label(R.string.choose_source)).assertExists()
+        compose.onNodeWithText(webmLabel).assertExists()
+        compose.onNodeWithText(mp4Label).performScrollTo().performClick()
         assertVideoPlays()
     }
 
