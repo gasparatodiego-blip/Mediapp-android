@@ -647,9 +647,16 @@ class CatalogJourneyTest {
         compose.onNode(field).performTextInput(COMMONS_PAGE)
         content.performScrollToNode(hasText(label(R.string.analyze)))
         compose.onNodeWithText(label(R.string.analyze)).performClick()
-        compose.onNodeWithText(label(R.string.source_quality_original)).assertExists()
+        val original = compose.onNodeWithText(label(R.string.source_quality_original))
         val lightLabel = compose.activity.getString(R.string.source_quality_light, 240)
-        compose.onNodeWithText(lightLabel).performScrollTo().performClick()
+        val light = compose.onNodeWithText(lightLabel)
+        // The resolver updates LinkState asynchronously; wait for both quality choices
+        // rather than asserting before the catalog result has reached Compose.
+        compose.waitUntil(MILESTONE_TIMEOUT_MS) {
+            runCatching { original.fetchSemanticsNode(); light.fetchSemanticsNode() }.isSuccess
+        }
+        original.assertExists()
+        light.performScrollTo().performClick()
         awaitPlayback(link, COMMONS_TITLE)
         assertEquals(COMMONS_PAGE, link.state.value.libraryUrl)
         assertEquals(COMMONS_VARIANT_PATH, link.state.value.playbackSource?.encodedPath)
